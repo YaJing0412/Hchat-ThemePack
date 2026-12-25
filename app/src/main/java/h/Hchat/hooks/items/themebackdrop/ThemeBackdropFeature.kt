@@ -518,14 +518,28 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     // ── 其它页面：清底板 + 列表卡片 + 顶/底栏玻璃 ─────────────────────────────
 
-    private fun processPages(v: View, depth: Int, state: State, inTopBar: Boolean = false) {
+    private fun processPages(v: View, depth: Int, state: State) {
         if (depth > 24 || state.budget <= 0) return
         state.budget--
         if (!v.isShown) return
         val name = v.javaClass.name
         if (name.contains("Chatting")) return
+        // 下拉任务栏的把手（TaskBarBottomView）：微信在它里面自绘一条 #EDEDED 白条，这里直接透明隐藏。
+        // AppBrandDesktopContainerView 是同一套浮层容器，一并隐藏，避免被误当成列表行。
+        if (name.contains("TaskBarBottomView") || name.contains("AppBrandDesktopContainerView")) {
+            if (v.alpha != 0f) v.alpha = 0f
+            return
+        }
         val bg = v.background
         if (bg is GlassCardDrawable) {
+            // 状态栏区域（y≈0 的整屏宽细条）之前被误套了玻璃卡片 → 改回透明
+            val sl = IntArray(2)
+            v.getLocationOnScreen(sl)
+            if (sl[1] <= state.dp(12f) && v.width >= state.sw * 0.95f && v.height <= state.dp(70f)) {
+                v.background = null
+                state.counts.cleared++
+                return
+            }
             // 已处理过的卡片行直接跳过；底栏每次都要复查内部底板（微信切 tab 可能重置）
             if (isBottomBar(v, name, state)) clearOpaqueDescendants(v, 0, state)
             return
@@ -538,16 +552,6 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             name.contains("RecyclerView") || name.contains("ViewPager") ||
             name.endsWith("ListView") || name.contains("PullDownListView")
         val bottomBar = isBottomBar(v, name, state)
-        val topBar = !bottomBar && !inTopBar && isTopBarLike(v, name, state)
-
-        // 顶栏：与底栏同一套磨砂玻璃条（参考稿的玻璃顶栏）。不碰 margin/elevation（避免样式残留到其它页面）。
-        if (topBar) {
-            if (bg !is GlassCardDrawable || bg.styleKey != state.barKey) {
-                v.background = GlassCardDrawable(state.barColor, state.cornerPx)
-                counts.bars++
-            }
-            clearOpaqueDescendants(v, 0, state)
-        }
 
         // 顶部细条（分隔线/装饰条）：不看背景类型，凡是顶部全宽细条一律清掉
         val curBg = v.background
@@ -608,7 +612,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (v is ViewGroup) {
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i) ?: continue
-                processPages(child, depth + 1, state, inTopBar || topBar)
+                processPages(child, depth + 1, state)
                 if (state.budget <= 0) break
             }
         }
@@ -678,6 +682,26 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         for (i in 0 until list.childCount) {
             val child = list.getChildAt(i) ?: continue
             if (!child.isShown) continue
+            val cn = child.javaClass.name
+            val overlay = cn.contains("TaskBar") || cn.contains("AppBrand") || cn.contains("Desktop")
+            val huge = child.height > state.dp(130f)
+            if (overlay || huge) {
+                // 覆盖层/超大容器（TaskBarContainer、AppBrandDesktop…）不是会话行：之前误套的卡片还原
+                if (child.background is GlassCardDrawable) {
+                    child.background = null
+                    val lp = child.layoutParams
+                    if (lp is ViewGroup.MarginLayoutParams &&
+                        lp.leftMargin == state.insetPx && lp.rightMargin == state.insetPx
+                    ) {
+                        lp.leftMargin = 0
+                        lp.rightMargin = 0
+                        lp.bottomMargin = 0
+                        child.layoutParams = lp
+                    }
+                    state.counts.cleared++
+                }
+                continue
+            }
             if (child.height <= state.dp(2f) && child.background != null) {
                 child.background = null
                 continue
