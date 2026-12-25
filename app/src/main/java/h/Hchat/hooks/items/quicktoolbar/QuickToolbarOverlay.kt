@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.quicktoolbar
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -418,7 +419,7 @@ internal class QuickToolbarOverlay(
                     )
                 }
                 MiuixTheme(
-                    colors = if (isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(isDark)
                 ) {
                     QuickToolbarBarContent(
                         sourceView = sourceView,

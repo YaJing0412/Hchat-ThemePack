@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.custombottombar
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
@@ -114,7 +115,7 @@ internal fun CustomBottomBarRoot(
     val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     MiuixTheme(
-        colors = if (dark) darkColorScheme() else lightColorScheme(),
+        colors = hchatMiuixColors(dark),
         content = {
             FloatingNavigationBar(
                 sourceView = sourceView,

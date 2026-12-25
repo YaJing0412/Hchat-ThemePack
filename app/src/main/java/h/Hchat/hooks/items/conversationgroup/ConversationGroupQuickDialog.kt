@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.conversationgroup
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -807,10 +808,9 @@ internal object ConversationGroupQuickDialog {
 
     @Composable
     private fun DialogTheme(context: Context, content: @Composable () -> Unit) {
-        val colors = if ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES
-        ) darkColorScheme() else lightColorScheme()
-        MiuixTheme(colors = colors, content = content)
+        val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        MiuixTheme(colors = hchatMiuixColors(dark), content = content)
     }
 
     private sealed class Target {

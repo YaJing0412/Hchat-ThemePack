@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.conversationtabs
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -1293,7 +1294,7 @@ internal object ConversationTabsRuntime {
             CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides host.composeOwner) {
                 val state = host.uiState
                 MiuixTheme(
-                    colors = if (state.isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(state.isDark)
                 ) {
                     FloatingConversationTabsBar(
                         sourceView = host.root,

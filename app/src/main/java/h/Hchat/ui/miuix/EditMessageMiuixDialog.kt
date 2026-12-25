@@ -1,5 +1,6 @@
 package h.Hchat.ui.miuix
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
@@ -220,14 +221,9 @@ object EditMessageMiuixDialog {
 
     @Composable
     private fun DialogTheme(activity: Activity, content: @Composable () -> Unit) {
-        val colors = if ((activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES
-        ) {
-            darkColorScheme()
-        } else {
-            lightColorScheme()
-        }
-        MiuixTheme(colors = colors, content = content)
+        val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        MiuixTheme(colors = hchatMiuixColors(dark), content = content)
     }
 
     private fun show(

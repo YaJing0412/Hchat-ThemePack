@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.floatingchatfooter
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -697,7 +698,7 @@ internal class PopupMenuGlassSession(
                     )
                 }
                 MiuixTheme(
-                    colors = if (isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(isDark)
                 ) {
                     if (bounds != null && bounds.width > 0 && bounds.height > 0) {
                         FloatingContextMenuGlassContent(

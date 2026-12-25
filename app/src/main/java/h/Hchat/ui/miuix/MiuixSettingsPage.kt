@@ -40,6 +40,9 @@ import android.widget.Toast
 import android.widget.VideoView
 import h.Hchat.BuildConfig
 import h.Hchat.R
+import h.Hchat.ui.theme.HchatThemeStore
+import h.Hchat.ui.theme.LocalHchatTheme
+import h.Hchat.ui.theme.toMiuixColors
 import h.Hchat.crash.CrashReportRuntime
 import h.Hchat.crash.CrashReportSettings
 import h.Hchat.crash.CrashReportSettingsProvider
@@ -1229,7 +1232,8 @@ object MiuixSettingsPage {
                 val featureGroupListStates = remember { mutableMapOf<FeatureGroupEntry, LazyListState>() }
                 CompositionLocalProvider(
                     LocalNavigationEventDispatcherOwner provides owner,
-                    LocalSettingsBackHandlerRegistry provides settingsBackHandlers
+                    LocalSettingsBackHandlerRegistry provides settingsBackHandlers,
+                    LocalHchatTheme provides HchatThemeStore.current(activity, isDarkMode(activity))
                 ) {
                     HchatMiuixTheme(activity) {
                         readmeDialogPlugin.value?.let { plugin ->
@@ -1297,7 +1301,8 @@ object MiuixSettingsPage {
                                     onBack = { popDetail() },
                                     onOpenProvider = {
                                         openDetail(DetailPage.Feature(it, targetPage.group))
-                                    }
+                                    },
+                                    onOpenTheme = { openDetail(DetailPage.Theme) }
                                 )
                             } else if (targetPage is DetailPage.Feature) {
                                 FeatureSettingsPage(
@@ -1315,6 +1320,11 @@ object MiuixSettingsPage {
                                     onOpenScriptPluginManager = {
                                         openDetail(DetailPage.ScriptPluginManager(targetPage))
                                     }
+                                )
+                            } else if (targetPage is DetailPage.Theme) {
+                                HchatThemePackMiuixPage(
+                                    context = activity,
+                                    onBack = { popDetail() }
                                 )
                             } else if (targetPage is DetailPage.ScriptPluginAgent) {
                                 ScriptPluginAgentUi.ScriptPluginAgentWorkspacePage(
@@ -2659,6 +2669,7 @@ internal object HchatConfigBackup {
 
     private val prefsNames = listOf(
         UI_PREFS_NAME,
+        HchatThemeStore.PREFS_NAME,
         CallMediaLimitSettings.PREFS_NAME,
         FakeLocationSettings.PREFS_NAME,
         FinderMediaDownloadSettings.PREFS_NAME,
@@ -2897,11 +2908,7 @@ internal fun rememberPressFeedbackColor(pressed: Boolean): Color {
 
 @Composable
 internal fun HchatMiuixTheme(context: Context, content: @Composable () -> Unit) {
-    val colors = if (isDarkMode(context)) {
-        darkColorScheme()
-    } else {
-        lightColorScheme()
-    }
+    val colors = LocalHchatTheme.current.toMiuixColors(isDarkMode(context))
     MiuixTheme(colors = colors, content = content)
 }
 
@@ -3697,9 +3704,12 @@ internal fun FeatureGroupSettingsPage(
     group: FeatureGroupEntry,
     listState: LazyListState,
     onBack: () -> Unit,
-    onOpenProvider: (FeatureSettingsProvider) -> Unit
+    onOpenProvider: (FeatureSettingsProvider) -> Unit,
+    onOpenTheme: () -> Unit = {}
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val themeContext = LocalContext.current
+    val themeName = HchatThemeStore.current(themeContext, isDarkMode(themeContext)).displayName
     PageScaffold(
         title = group.title,
         largeTitle = group.title,
@@ -3716,6 +3726,18 @@ internal fun FeatureGroupSettingsPage(
                 bottom = padding.calculateBottomPadding() + 84.dp
             )
         ) {
+            if (group.title == "美化") {
+                item { SmallTitle(text = "主题") }
+                item {
+                    SettingsCard {
+                        ActionRow(
+                            title = "主题包",
+                            summary = "当前：$themeName · 可切换内置或导入 .hctheme.json",
+                            onClick = onOpenTheme
+                        )
+                    }
+                }
+            }
             item { SmallTitle(text = "功能") }
             item { FeatureListCard(group.providers, "暂无功能", onOpenProvider) }
         }
@@ -3753,6 +3775,7 @@ internal data class TemplateVariable(
 
 internal sealed class DetailPage {
     object Search : DetailPage()
+    object Theme : DetailPage()
     data class FeatureGroup(val group: FeatureGroupEntry) : DetailPage()
     data class Feature(
         val provider: FeatureSettingsProvider,

@@ -1,6 +1,9 @@
-# Hchat alt-entry
+# Hchat-ThemePack（Hchat 主题包版）
 
-Hchat 是面向已解锁 Android 设备、LSPosed 和微信的功能扩展模块。本仓库是只保留 `alt-entry` 频道的公开源码快照，适合社区继续修复功能、开发新功能和维护脚本插件运行时。
+> **来源**：本仓库基于 [`zifeiyu9921/Hchat-alt-entry`](https://github.com/zifeiyu9921/Hchat-alt-entry) 的 `alt-entry` 分支（基线 commit `43901a4a657d`）复制并定制，**新增主题包（hctheme）机制**。
+> 主题包使用/实现说明见 [`docs/theme/hctheme-usage.md`](docs/theme/hctheme-usage.md)，设计文档见 [`docs/theme/hctheme-design.md`](docs/theme/hctheme-design.md)。
+
+Hchat 是面向已解锁 Android 设备、LSPosed 和微信的功能扩展模块。本仓库是 `alt-entry` 频道的公开源码快照，并在其之上加入主题包（hctheme）机制：主题只是一份 `.hctheme.json` 参数文件，换风格不必改代码重新发版。
 
 ## 给新贡献者
 
@@ -34,9 +37,9 @@ server/plugin-market/        在线插件市场后端
 ## 快速开始
 
 ```sh
-git clone --branch alt-entry --single-branch \
-  https://github.com/ljh520134/Hchat-alt-entry.git
-cd Hchat-alt-entry
+git clone --single-branch \
+  https://github.com/YaJing0412/Hchat-ThemePack.git
+cd Hchat-ThemePack
 git status --short --branch
 ```
 
@@ -67,3 +70,9 @@ git status --short --branch
 ## 安全提醒
 
 本项目会加载 Xposed Hook、脚本和部分 native 代码。只安装可信 APK、脚本和 `.so`；不要把微信聊天数据库、账号凭据、服务器密码、签名证书或 API key 发给 AI、贴到 Issue 或提交到 Git。
+
+## 来源与致谢
+
+- 本仓库基于 [`zifeiyu9921/Hchat-alt-entry`](https://github.com/zifeiyu9921/Hchat-alt-entry) 的 `alt-entry` 分支（基线 commit `43901a4a657d327c0a49c8a1831ebde7088d023a`）复制并定制；初始提交完整保留了原仓库的源码、`app/libs` 本地 AAR、`jniLibs`、`docs/`、`skills/`、`server/`、`LICENSE` 与原有署名。
+- 原项目作者与贡献者、许可证信息见原仓库与 `LICENSE`（MIT，Copyright (c) 2026 Hchat contributors）。
+- 本仓库新增内容：`app/src/main/java/h/Hchat/ui/theme/`（主题包机制）、`.../ui/miuix/HchatThemePackPage.kt`（主题设置页）、`app/src/main/assets/themes/`（Cover-Light / Cover-Dark 内置主题）、`.github/workflows/hctheme-build.yml`（调试构建）、`docs/theme/`（设计、使用说明、示例与 Schema）。

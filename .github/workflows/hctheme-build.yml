@@ -1,0 +1,65 @@
+name: 主题包调试构建
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 拉取当前分支代码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-cleanup: always
+          cache-read-only: false
+          validate-wrappers: false
+
+      - name: 配置 Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: 准备调试构建配置
+        run: |
+          set -e
+          sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+          echo "HCAT_VERSION_NAME=6.7.38-theme.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "HCAT_VERSION_CODE=$((800 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: 生成临时签名证书
+        run: |
+          set -e
+          mkdir -p app/keystore
+          keytool -genkeypair -noprompt -keystore "app/keystore/。。.jks" \
+            -storepass hchat-theme-build -keypass hchat-theme-build \
+            -alias hchat -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=Hchat Theme Debug, OU=Hchat, O=Hchat, L=Local, ST=Local, C=CN"
+          echo "HCAT_STORE_PASSWORD=hchat-theme-build" >> "$GITHUB_ENV"
+          echo "HCAT_KEY_ALIAS=hchat" >> "$GITHUB_ENV"
+          echo "HCAT_KEY_PASSWORD=hchat-theme-build" >> "$GITHUB_ENV"
+
+      - name: 构建调试 APK
+        run: sh ./gradlew :app:assembleDebug --build-cache --parallel --no-watch-fs
+
+      - name: 上传调试 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hchat-theme-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

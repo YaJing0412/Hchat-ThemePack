@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.floatingchatfooter
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -696,7 +697,7 @@ internal class FloatingChatFooterController(
                     )
                 }
                 MiuixTheme(
-                    colors = if (isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(isDark)
                 ) {
                     FloatingChatFooterGlassContent(
                         sourceView = currentSource,

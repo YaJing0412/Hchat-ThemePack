@@ -40,6 +40,7 @@ import android.widget.Toast
 import android.widget.VideoView
 import h.Hchat.BuildConfig
 import h.Hchat.R
+import h.Hchat.ui.theme.LocalHchatTheme
 import h.Hchat.crash.CrashReportRuntime
 import h.Hchat.crash.CrashReportSettings
 import h.Hchat.crash.CrashReportSettingsProvider
@@ -5282,7 +5283,7 @@ internal fun SettingsCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        cornerRadius = 18.dp
+        cornerRadius = LocalHchatTheme.current.dp("radiusCard", "settings.card").dp
     ) {
         content()
     }

@@ -1,5 +1,6 @@
 package h.Hchat.ui.miuix
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -146,14 +147,9 @@ object MemberTitleMiuixDialog {
 
     @Composable
     private fun DialogTheme(context: Context, content: @Composable () -> Unit) {
-        val colors = if ((context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-            == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        ) {
-            darkColorScheme()
-        } else {
-            lightColorScheme()
-        }
-        MiuixTheme(colors = colors, content = content)
+        val dark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        MiuixTheme(colors = hchatMiuixColors(dark), content = content)
     }
 
     @Composable

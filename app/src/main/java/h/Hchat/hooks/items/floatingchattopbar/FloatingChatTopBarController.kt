@@ -1,5 +1,6 @@
 package h.Hchat.hooks.items.floatingchattopbar
 
+import h.Hchat.ui.theme.hchatMiuixColors
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -779,7 +780,7 @@ internal class FloatingChatTopBarController(
                     )
                 }
                 MiuixTheme(
-                    colors = if (isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(isDark)
                 ) {
                     FloatingChatTopBarGlassContent(
                         sourceView = currentSource,
@@ -815,7 +816,7 @@ internal class FloatingChatTopBarController(
                     )
                 }
                 MiuixTheme(
-                    colors = if (isDark) darkColorScheme() else lightColorScheme()
+                    colors = hchatMiuixColors(isDark)
                 ) {
                     FloatingChatTopBarGlassContent(
                         sourceView = currentSource,
