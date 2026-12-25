@@ -237,30 +237,71 @@ internal object HchatThemeRepository {
     /** 模块 APK 内置主题包清单。固定列表而不是 assets.list()：host 进程里 context.assets 是微信资源，动态扫会读到空。 */
     private val BUILTIN_THEME_FILES = listOf("visionglass.hctheme.zip")
 
-    private fun contexts(context: Context): List<Context> {
-        val out = ArrayList<Context>(2)
-        out += context
+    /**
+     * 按文件名读内置 assets。三条路依次回退：
+     * 1) host context（正常是微信资源，读不到）；
+     * 2) 模块包 Context 的 assets（微信若对模块做了隐藏应用，createPackageContext 会失败）；
+     * 3) 直接按 zip 打开模块 APK 读 `assets/themes/<name>`（绕过 PackageManager）。
+     */
+    private fun readBuiltin(context: Context, name: String): ByteArray? {
+        val entryPath = "assets/$ASSET_DIR/$name"
         try {
-            out += context.createPackageContext(
+            context.assets.open("$ASSET_DIR/$name").use { return it.readBytes() }
+        } catch (_: Throwable) {
+        }
+        try {
+            val moduleCtx = context.createPackageContext(
                 BuildConfig.APPLICATION_ID,
                 Context.CONTEXT_IGNORE_SECURITY
             )
+            moduleCtx.assets.open("$ASSET_DIR/$name").use { return it.readBytes() }
+        } catch (_: Throwable) {
+        }
+        for (apk in moduleApkCandidates(context)) {
+            try {
+                java.util.zip.ZipFile(apk).use { zip ->
+                    val entry = zip.getEntry(entryPath)
+                    if (entry != null) {
+                        zip.getInputStream(entry).use { return it.readBytes() }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
+    /** 模块 APK 文件路径：先问 PackageManager，失败则扫 /data/app。 */
+    private fun moduleApkCandidates(context: Context): List<String> {
+        val out = ArrayList<String>(3)
+        try {
+            val info = context.packageManager.getPackageInfo(BuildConfig.APPLICATION_ID, 0)
+            val src = info.applicationInfo?.sourceDir
+            if (!src.isNullOrEmpty() && File(src).isFile) out += src
+        } catch (_: Throwable) {
+        }
+        try {
+            val level1 = File("/data/app").listFiles()
+            if (level1 != null) {
+                for (d in level1) {
+                    if (!d.isDirectory) continue
+                    val direct = File(d, "base.apk")
+                    if (d.name.startsWith(BuildConfig.APPLICATION_ID + "-") && direct.isFile) {
+                        if (!out.contains(direct.absolutePath)) out += direct.absolutePath
+                        continue
+                    }
+                    val subs = d.listFiles() ?: continue
+                    for (sub in subs) {
+                        if (sub.isDirectory && sub.name.startsWith(BuildConfig.APPLICATION_ID + "-")) {
+                            val apk = File(sub, "base.apk")
+                            if (apk.isFile && !out.contains(apk.absolutePath)) out += apk.absolutePath
+                        }
+                    }
+                }
+            }
         } catch (_: Throwable) {
         }
         return out
-    }
-
-    /** 按文件名读内置 assets：逐个候选 Context 尝试 open，哪个能读到用哪个。 */
-    private fun readBuiltin(context: Context, name: String): ByteArray? {
-        for (candidate in contexts(context)) {
-            val bytes = try {
-                candidate.assets.open("$ASSET_DIR/$name").use { it.readBytes() }
-            } catch (_: Throwable) {
-                null
-            }
-            if (bytes != null && bytes.isNotEmpty()) return bytes
-        }
-        return null
     }
 
     private fun builtinEntries(context: Context): List<HchatThemeEntry> {
@@ -268,7 +309,7 @@ internal object HchatThemeRepository {
         for (name in BUILTIN_THEME_FILES) {
             val bytes = readBuiltin(context, name)
             if (bytes == null) {
-                HLog.e("$TAG 内置主题包读取失败：$name")
+                HLog.e("$TAG 内置主题包读取失败：$name，APK 候选=${moduleApkCandidates(context).joinToString("|")}")
                 continue
             }
             val isZip = name.endsWith(EXTENSION_ZIP)
