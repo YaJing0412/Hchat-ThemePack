@@ -39,104 +39,104 @@ internal object HchatThemeBindings {
         val appearance: HchatThemeAppearance? = null
     )
 
-    private fun binding(token: String, component: String? = null, appearance: HchatThemeAppearance? = null) =
+    private fun bind(token: String, component: String? = null, appearance: HchatThemeAppearance? = null) =
         Binding(token, component, appearance)
 
     private val table: Map<String, Map<String, Binding>> = mapOf(
         PREFS_BUBBLE to mapOf(
-            "message_bubble_liquid_corner_radius" to binding("radiusBubble", C_BUBBLE),
-            "message_bubble_liquid_blur_radius" to binding("blurLevel", C_BUBBLE),
-            "message_bubble_liquid_refraction" to binding("refractionLevel", C_BUBBLE),
-            "message_bubble_liquid_dispersion" to binding("dispersion", C_BUBBLE),
-            "message_bubble_liquid_bg_alpha" to binding("glassAlpha", C_BUBBLE),
-            "message_bubble_liquid_text_color" to binding("bubbleInText", C_BUBBLE),
-            "message_bubble_liquid_vertical_gap" to binding("bubbleGap", C_BUBBLE),
-            "message_bubble_liquid_vertical_padding" to binding("bubblePaddingV", C_BUBBLE)
+            "message_bubble_liquid_corner_radius" to bind("radiusBubble", C_BUBBLE),
+            "message_bubble_liquid_blur_radius" to bind("blurLevel", C_BUBBLE),
+            "message_bubble_liquid_refraction" to bind("refractionLevel", C_BUBBLE),
+            "message_bubble_liquid_dispersion" to bind("dispersion", C_BUBBLE),
+            "message_bubble_liquid_bg_alpha" to bind("glassAlpha", C_BUBBLE),
+            "message_bubble_liquid_text_color" to bind("bubbleInText", C_BUBBLE),
+            "message_bubble_liquid_vertical_gap" to bind("bubbleGap", C_BUBBLE),
+            "message_bubble_liquid_vertical_padding" to bind("bubblePaddingV", C_BUBBLE)
         ),
         PREFS_MESSAGE_TEXT_COLOR to mapOf(
-            "message_text_color_left_light" to binding(
+            "message_text_color_left_light" to bind(
                 "bubbleInText", C_BUBBLE, HchatThemeAppearance.LIGHT
             ),
-            "message_text_color_right_light" to binding(
+            "message_text_color_right_light" to bind(
                 "bubbleOutText", C_BUBBLE, HchatThemeAppearance.LIGHT
             ),
-            "message_text_color_left_dark" to binding(
+            "message_text_color_left_dark" to bind(
                 "bubbleInText", C_BUBBLE, HchatThemeAppearance.DARK
             ),
-            "message_text_color_right_dark" to binding(
+            "message_text_color_right_dark" to bind(
                 "bubbleOutText", C_BUBBLE, HchatThemeAppearance.DARK
             )
         ),
         PREFS_HOME_TEXT_COLOR to mapOf(
-            "home_text_color_title" to binding("textPrimary"),
-            "home_text_color_subtitle" to binding("textSecondary")
+            "home_text_color_title" to bind("textPrimary"),
+            "home_text_color_subtitle" to bind("textSecondary")
         ),
         PREFS_FOOTER to mapOf(
-            "glass_enabled" to binding("glassEnabled", C_FOOTER),
-            "blur_radius" to binding("blurLevel", C_FOOTER),
-            "glass_alpha" to binding("glassAlpha", C_FOOTER),
-            "refraction" to binding("refractionLevel", C_FOOTER),
-            "dispersion" to binding("dispersion", C_FOOTER),
-            "corner_radius" to binding("radiusControl", C_FOOTER),
-            "menu_corner_radius" to binding("radiusMenu", C_CONTEXT_MENU),
-            "menu_blur_radius" to binding("blurLevel", C_CONTEXT_MENU),
-            "menu_refraction" to binding("refractionLevel", C_CONTEXT_MENU),
-            "menu_dispersion" to binding("dispersion", C_CONTEXT_MENU),
-            "menu_bg_alpha" to binding("glassAlpha", C_CONTEXT_MENU),
-            "menu_text_color" to binding("textPrimary", C_CONTEXT_MENU)
+            "glass_enabled" to bind("glassEnabled", C_FOOTER),
+            "blur_radius" to bind("blurLevel", C_FOOTER),
+            "glass_alpha" to bind("glassAlpha", C_FOOTER),
+            "refraction" to bind("refractionLevel", C_FOOTER),
+            "dispersion" to bind("dispersion", C_FOOTER),
+            "corner_radius" to bind("radiusControl", C_FOOTER),
+            "menu_corner_radius" to bind("radiusMenu", C_CONTEXT_MENU),
+            "menu_blur_radius" to bind("blurLevel", C_CONTEXT_MENU),
+            "menu_refraction" to bind("refractionLevel", C_CONTEXT_MENU),
+            "menu_dispersion" to bind("dispersion", C_CONTEXT_MENU),
+            "menu_bg_alpha" to bind("glassAlpha", C_CONTEXT_MENU),
+            "menu_text_color" to bind("textPrimary", C_CONTEXT_MENU)
         ),
         PREFS_TOPBAR to mapOf(
-            "glass_enabled" to binding("glassEnabled", C_TOPBAR),
-            "blur_radius" to binding("blurLevel", C_TOPBAR),
-            "glass_alpha" to binding("glassAlpha", C_TOPBAR),
-            "refraction" to binding("refractionLevel", C_TOPBAR),
-            "dispersion" to binding("dispersion", C_TOPBAR),
-            "corner_radius" to binding("radiusControl", C_TOPBAR)
+            "glass_enabled" to bind("glassEnabled", C_TOPBAR),
+            "blur_radius" to bind("blurLevel", C_TOPBAR),
+            "glass_alpha" to bind("glassAlpha", C_TOPBAR),
+            "refraction" to bind("refractionLevel", C_TOPBAR),
+            "dispersion" to bind("dispersion", C_TOPBAR),
+            "corner_radius" to bind("radiusControl", C_TOPBAR)
         ),
         PREFS_TOOLBAR to mapOf(
-            "glass_enabled" to binding("glassEnabled", C_TOOLBAR),
-            "blur_radius" to binding("blurLevel", C_TOOLBAR),
-            "glass_alpha" to binding("glassAlpha", C_TOOLBAR),
-            "refraction" to binding("refractionLevel", C_TOOLBAR),
-            "dispersion" to binding("dispersion", C_TOOLBAR),
-            "corner_radius" to binding("radiusControl", C_TOOLBAR)
+            "glass_enabled" to bind("glassEnabled", C_TOOLBAR),
+            "blur_radius" to bind("blurLevel", C_TOOLBAR),
+            "glass_alpha" to bind("glassAlpha", C_TOOLBAR),
+            "refraction" to bind("refractionLevel", C_TOOLBAR),
+            "dispersion" to bind("dispersion", C_TOOLBAR),
+            "corner_radius" to bind("radiusControl", C_TOOLBAR)
         ),
         PREFS_HOME_LIST to mapOf(
-            "glass_enabled" to binding("glassEnabled", C_LIST_CARD),
-            "corner_radius" to binding("radiusCard", C_LIST_CARD),
-            "blur_radius" to binding("blurLevel", C_LIST_CARD),
-            "refraction" to binding("refractionLevel", C_LIST_CARD),
-            "dispersion" to binding("dispersion", C_LIST_CARD),
-            "bg_alpha" to binding("glassAlpha", C_LIST_CARD),
-            "text_color" to binding("textPrimary", C_LIST_CARD),
-            "menu_glass_enabled" to binding("glassEnabled", C_CONTEXT_MENU),
-            "menu_corner_radius" to binding("radiusMenu", C_CONTEXT_MENU),
-            "menu_blur_radius" to binding("blurLevel", C_CONTEXT_MENU),
-            "menu_refraction" to binding("refractionLevel", C_CONTEXT_MENU),
-            "menu_dispersion" to binding("dispersion", C_CONTEXT_MENU),
-            "menu_bg_alpha" to binding("glassAlpha", C_CONTEXT_MENU),
-            "menu_text_color" to binding("textPrimary", C_CONTEXT_MENU),
-            "profile_glass_enabled" to binding("glassEnabled", C_PROFILE_CARD),
-            "profile_blur_radius" to binding("blurLevel", C_PROFILE_CARD),
-            "profile_corner_radius" to binding("radiusCard", C_PROFILE_CARD),
-            "profile_bg_alpha" to binding("glassAlpha", C_PROFILE_CARD),
-            "contact_profile_glass_enabled" to binding("glassEnabled", C_PROFILE_CARD),
-            "contact_profile_blur_radius" to binding("blurLevel", C_PROFILE_CARD),
-            "contact_profile_corner_radius" to binding("radiusCard", C_PROFILE_CARD),
-            "contact_profile_bg_alpha" to binding("glassAlpha", C_PROFILE_CARD)
+            "glass_enabled" to bind("glassEnabled", C_LIST_CARD),
+            "corner_radius" to bind("radiusCard", C_LIST_CARD),
+            "blur_radius" to bind("blurLevel", C_LIST_CARD),
+            "refraction" to bind("refractionLevel", C_LIST_CARD),
+            "dispersion" to bind("dispersion", C_LIST_CARD),
+            "bg_alpha" to bind("glassAlpha", C_LIST_CARD),
+            "text_color" to bind("textPrimary", C_LIST_CARD),
+            "menu_glass_enabled" to bind("glassEnabled", C_CONTEXT_MENU),
+            "menu_corner_radius" to bind("radiusMenu", C_CONTEXT_MENU),
+            "menu_blur_radius" to bind("blurLevel", C_CONTEXT_MENU),
+            "menu_refraction" to bind("refractionLevel", C_CONTEXT_MENU),
+            "menu_dispersion" to bind("dispersion", C_CONTEXT_MENU),
+            "menu_bg_alpha" to bind("glassAlpha", C_CONTEXT_MENU),
+            "menu_text_color" to bind("textPrimary", C_CONTEXT_MENU),
+            "profile_glass_enabled" to bind("glassEnabled", C_PROFILE_CARD),
+            "profile_blur_radius" to bind("blurLevel", C_PROFILE_CARD),
+            "profile_corner_radius" to bind("radiusCard", C_PROFILE_CARD),
+            "profile_bg_alpha" to bind("glassAlpha", C_PROFILE_CARD),
+            "contact_profile_glass_enabled" to bind("glassEnabled", C_PROFILE_CARD),
+            "contact_profile_blur_radius" to bind("blurLevel", C_PROFILE_CARD),
+            "contact_profile_corner_radius" to bind("radiusCard", C_PROFILE_CARD),
+            "contact_profile_bg_alpha" to bind("glassAlpha", C_PROFILE_CARD)
         ),
         PREFS_HOME_MENU to mapOf(
-            "glass_enabled" to binding("glassEnabled", C_HOME_MENU),
-            "corner_radius" to binding("radiusControl", C_HOME_MENU),
-            "blur_radius" to binding("blurLevel", C_HOME_MENU),
-            "refraction" to binding("refractionLevel", C_HOME_MENU),
-            "dispersion" to binding("dispersion", C_HOME_MENU),
-            "bg_alpha" to binding("glassAlpha", C_HOME_MENU),
-            "text_color" to binding("textPrimary", C_HOME_MENU)
+            "glass_enabled" to bind("glassEnabled", C_HOME_MENU),
+            "corner_radius" to bind("radiusControl", C_HOME_MENU),
+            "blur_radius" to bind("blurLevel", C_HOME_MENU),
+            "refraction" to bind("refractionLevel", C_HOME_MENU),
+            "dispersion" to bind("dispersion", C_HOME_MENU),
+            "bg_alpha" to bind("glassAlpha", C_HOME_MENU),
+            "text_color" to bind("textPrimary", C_HOME_MENU)
         ),
         PREFS_BOTTOM_BAR to mapOf(
-            "custom_bottom_bar_glass" to binding("glassEnabled", C_BOTTOM_BAR),
-            "custom_bottom_bar_blur_radius" to binding("blurLevel", C_BOTTOM_BAR)
+            "custom_bottom_bar_glass" to bind("glassEnabled", C_BOTTOM_BAR),
+            "custom_bottom_bar_blur_radius" to bind("blurLevel", C_BOTTOM_BAR)
         )
     )
 
