@@ -42,10 +42,6 @@ internal data class HchatThemeImportResult(
  */
 internal object HchatThemeRepository {
 
-    /** 模块 APK 路径，由 ModuleEntry 在 LSPosed 回调时写入（lpparam.modulePath）。 */
-    @JvmStatic
-    var moduleApkPath: String? = null
-
     private const val TAG = "[Hchat:Theme]"
     private const val ASSET_DIR = "themes"
     private const val USER_DIR_NAME = "themes"
@@ -275,11 +271,65 @@ internal object HchatThemeRepository {
         return null
     }
 
+    /** 通过 classloader 的 pathList.dexElements[].path 找模块 APK 路径（隐藏应用下 PackageManager 不可用）。 */
+    private fun moduleApksFromClassLoader(): List<String> {
+        val out = ArrayList<String>(2)
+        try {
+            var cl: ClassLoader? = HchatThemeRepository::class.java.classLoader
+            var guard = 0
+            while (cl != null && guard < 8) {
+                guard++
+                val pathListField = fieldInHierarchy(cl.javaClass, "pathList")
+                if (pathListField != null) {
+                    try {
+                        pathListField.isAccessible = true
+                        val pathList = pathListField.get(cl)
+                        val dexElementsField = pathList?.let { fieldInHierarchy(it.javaClass, "dexElements") }
+                        if (pathList != null && dexElementsField != null) {
+                            dexElementsField.isAccessible = true
+                            val elements = dexElementsField.get(pathList) as? Array<*>
+                            if (elements != null) {
+                                for (e in elements) {
+                                    val el = e ?: continue
+                                    val pathField = fieldInHierarchy(el.javaClass, "path")
+                                    if (pathField == null) continue
+                                    pathField.isAccessible = true
+                                    val file = pathField.get(el)
+                                    if (file is File && file.isFile && file.name.endsWith(".apk")) {
+                                        val abs = file.absolutePath
+                                        if (!out.contains(abs)) out += abs
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                cl = cl.parent
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    private fun fieldInHierarchy(type: Class<*>, name: String): java.lang.reflect.Field? {
+        var k: Class<*>? = type
+        while (k != null) {
+            try {
+                return k.getDeclaredField(name)
+            } catch (_: Throwable) {
+            }
+            k = k.superclass
+        }
+        return null
+    }
+
     /** 模块 APK 文件路径：先问 PackageManager，失败则扫 /data/app。 */
     private fun moduleApkCandidates(context: Context): List<String> {
-        val out = ArrayList<String>(4)
-        val injected = moduleApkPath
-        if (!injected.isNullOrEmpty() && File(injected).isFile) out += injected
+        val out = ArrayList<String>(5)
+        for (apk in moduleApksFromClassLoader()) {
+            if (File(apk).isFile && !out.contains(apk)) out += apk
+        }
         // /proc/self/maps 里映射到的 h.Hchat 模块文件 → 推导 base.apk
         try {
             File("/proc/self/maps").forEachLine { line ->
