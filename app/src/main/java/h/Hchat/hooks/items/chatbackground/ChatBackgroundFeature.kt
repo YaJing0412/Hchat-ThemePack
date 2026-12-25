@@ -107,7 +107,7 @@ private class ChatBackgroundRuntime(context: FeatureContext) {
     fun install() {
         application?.registerActivityLifecycleCallbacks(callbacks)
         runCatching { themePrefs.registerOnSharedPreferenceChangeListener(prefsListener) }
-            .onFailure { HLog.e(TAG, "注册主题监听失败：${it.message}", it) }
+            .onFailure { HLog.e("$TAG 注册主题监听失败：${it.message}", it) }
     }
 
     fun destroy() {
@@ -123,7 +123,7 @@ private class ChatBackgroundRuntime(context: FeatureContext) {
         mainHandler.postDelayed({
             if (!active || activity.isFinishing || activity.isDestroyed) return@postDelayed
             runCatching { applyNow(activity) }.onFailure {
-                HLog.e(TAG, "应用聊天背景失败：${it.message}", it)
+                HLog.e("$TAG 应用聊天背景失败：${it.message}", it)
             }
         }, delayMs)
     }
