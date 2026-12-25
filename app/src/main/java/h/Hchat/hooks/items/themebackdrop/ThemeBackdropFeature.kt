@@ -279,7 +279,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         val barKey: String,
         val counts: Counts
     ) {
-        var budget = 700
+        var budget = 2600
 
         fun dp(value: Float): Int = (value * density).toInt()
 
@@ -534,8 +534,8 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             if (v.alpha != 0f) v.alpha = 0f
             return
         }
-        // 分隔细线（1-3dp 全宽 View）：所有页面、任意位置一律清透明
-        if (v.width >= state.sw * 0.8f && v.height in 1..state.dp(3f)) {
+        // 分隔细线 / 分组标题条（全宽、高 ≤ 12dp）：所有页面、任意位置一律清透明
+        if (v.width >= state.sw * 0.8f && v.height in 1..state.dp(12f)) {
             val lb = v.background
             if (lb != null && lb !is BackdropDrawable && lb !is BackdropSliceDrawable && lb !is GlassCardDrawable) {
                 v.background = null
@@ -676,7 +676,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (v.height < state.dp(24f) || v.height > state.dp(420f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
-        return loc[1] > state.dp(96f)
+        return loc[1] > state.dp(30f)
     }
 
     /** 空占位行（没有任何可见有尺寸的子 View）：不套卡片，直接清透明。 */
@@ -791,7 +791,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             val d = c.background
             if (d != null && d !is GlassCardDrawable && d !is BackdropDrawable && d !is BackdropSliceDrawable) {
                 val wide = pw > 0 && c.width * 10 >= pw * 5
-                val tall = ph > 0 && c.height * 10 >= ph * 30
+                val tall = ph > 0 && c.height * 100 >= ph * 30
                 if (wide && tall) {
                     c.background = null
                     state.counts.cleared++
