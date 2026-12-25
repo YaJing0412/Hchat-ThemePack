@@ -30,7 +30,6 @@ import h.Hchat.ui.theme.HchatThemeAssets
 import h.Hchat.ui.theme.HchatThemeStore
 import java.io.File
 import java.lang.ref.WeakReference
-import java.util.WeakHashMap
 
 /**
  * 主题背景层：把主题包 `assets.chatBackground` 壁纸铺到整个应用（窗口层），
@@ -201,6 +200,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
     }
 
     private class State(
+        val bitmap: Bitmap,
         val sw: Int,
         val sh: Int,
         val density: Float,
@@ -255,6 +255,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
             val counts = Counts()
             val state = State(
+                bitmap = bitmap,
                 sw = sw,
                 sh = sh,
                 density = density,
@@ -271,6 +272,10 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 processChat(decor, 0, state)
             } else {
                 processPages(decor, 0, state)
+            }
+            if (dumpDiag && activity.javaClass.name == "com.tencent.mm.ui.LauncherUI") {
+                dumpDiag = false
+                runCatching { dumpBars(decor, state) }
             }
             val sig = activity.javaClass.simpleName + "|clear=" + counts.cleared + "|cards=" + counts.cards + "|bars=" + counts.bars
             if (sig != lastLogSig) {
@@ -423,18 +428,11 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (isOpaqueSolid(v)) {
             when {
                 bottomBar -> {
-                    if (bg !is GlassCardDrawable || bg.styleKey != state.barKey) {
-                        v.background = GlassCardDrawable(state.barColor, state.cornerPx)
-                        counts.bars++
-                    }
+                    applyWallpaperSlice(v, state, counts)
                     return
                 }
                 topBar -> {
-                    val topKey = "card:" + Integer.toHexString(state.barColor) + ":0"
-                    if (bg !is GlassCardDrawable || bg.styleKey != topKey) {
-                        v.background = GlassCardDrawable(state.barColor, 0f)
-                        counts.bars++
-                    }
+                    applyWallpaperSlice(v, state, counts)
                     // 顶栏子树可能还有底板，继续往下走
                 }
                 isScrollOrContainer || isList -> {
@@ -459,6 +457,18 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 if (state.budget <= 0) break
             }
         }
+    }
+
+    /** 顶/底栏：铺该 View 所处屏幕位置对应的壁纸切片（不透明、与窗口壁纸无缝，列表滚到底下不透字）。 */
+    private fun applyWallpaperSlice(v: View, state: State, counts: Counts) {
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val key = "slice:" + loc[1] + ":" + v.height
+        val cur = v.background
+        if (cur is BackdropSliceDrawable && cur.styleKey == key) return
+        if (v.height <= 0 || v.width <= 0) return
+        v.background = BackdropSliceDrawable(state.bitmap, loc[1], state.sw, state.sh, key)
+        counts.bars++
     }
 
     private fun isListClass(name: String, v: View): Boolean {
@@ -596,6 +606,56 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         override fun getOpacity(): Int = PixelFormat.OPAQUE
     }
 
+    /** 壁纸切片：按 View 在屏幕上的 Y 位置取壁纸对应条带，和窗口壁纸逐像素对齐。 */
+    private class BackdropSliceDrawable(
+        private val bitmap: Bitmap,
+        private val topOnScreen: Int,
+        private val screenW: Int,
+        private val screenH: Int,
+        val styleKey: String
+    ) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val src = android.graphics.Rect()
+        private val dst = RectF()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val iw = bitmap.width
+            val ih = bitmap.height
+            if (iw <= 0 || ih <= 0 || screenW <= 0 || screenH <= 0) return
+            val scale = maxOf(screenW / iw.toFloat(), screenH / ih.toFloat())
+            val cropW = screenW / scale
+            val cropH = screenH / scale
+            val originX = (iw - cropW) / 2f
+            val originY = (ih - cropH) / 2f
+            val left = originX + b.left / scale
+            val top = originY + (topOnScreen + b.top) / scale
+            val right = originX + b.right / scale
+            val bottom = originY + (topOnScreen + b.bottom) / scale
+            src.set(
+                left.toInt().coerceIn(0, iw - 1),
+                top.toInt().coerceIn(0, ih - 1),
+                right.toInt().coerceIn(1, iw),
+                bottom.toInt().coerceIn(1, ih)
+            )
+            if (src.width() <= 0 || src.height() <= 0) return
+            dst.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+            canvas.drawBitmap(bitmap, src, dst, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.setColorFilter(colorFilter)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
     /** 磨砂玻璃卡片：半透明底 + 1.2dp 白色柔和描边。 */
     private class GlassCardDrawable(private val tintColor: Int, private val corner: Float) : Drawable() {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -640,6 +700,39 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
         companion object {
             private val density: Float = android.content.res.Resources.getSystem().displayMetrics.density
+        }
+    }
+
+    private var dumpDiag = true
+
+    /** 临时诊断：列出顶/底区域所有全宽 View 的类名、背景与位置。 */
+    private fun dumpBars(decor: View, state: State) {
+        val sb = StringBuilder()
+        dumpBarsRec(decor, state, sb, 0)
+        Log.i(TAG, "dumpBars: " + sb.toString())
+    }
+
+    private fun dumpBarsRec(v: View, state: State, sb: StringBuilder, depth: Int) {
+        if (depth > 22 || sb.length > 3500) return
+        if (!v.isShown) return
+        val w = v.width
+        val h = v.height
+        if (w >= state.sw * 0.85f && h > 0 && h <= state.dp(140f)) {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val top = loc[1] <= state.dp(150f)
+            val bottom = loc[1] + h >= state.sh - state.dp(150f)
+            if (top || bottom) {
+                val bg = v.background
+                sb.append(if (top) "T:" else "B:").append(v.javaClass.name.substringAfterLast('.'))
+                    .append('/').append(h).append('/').append(loc[1])
+                    .append('/').append(bg?.javaClass?.simpleName ?: "null")
+                    .append(if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else "")
+                    .append(' ')
+            }
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) dumpBarsRec(v.getChildAt(i) ?: continue, state, sb, depth + 1)
         }
     }
 
