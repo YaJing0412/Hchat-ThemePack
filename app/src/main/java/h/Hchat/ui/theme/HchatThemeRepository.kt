@@ -1,7 +1,9 @@
 package h.Hchat.ui.theme
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.net.Uri
+import h.Hchat.BuildConfig
 import h.Hchat.preferences.HchatStorage
 import h.Hchat.utils.HLog
 import java.io.File
@@ -159,9 +161,37 @@ internal object HchatThemeRepository {
         return deleted
     }
 
+    /**
+     * 内置主题包在模块 APK 的 assets 里；模块运行在微信进程时 hostContext.assets 是微信的资源，
+     * 所以必须用模块自己的 Context（createPackageContext）才能读到 themes 目录。
+     */
+    private fun moduleAssets(context: Context): AssetManager? {
+        val candidates = ArrayList<Context>(2)
+        candidates += context
+        val packageContext = try {
+            context.createPackageContext(
+                BuildConfig.APPLICATION_ID,
+                Context.CONTEXT_IGNORE_SECURITY
+            )
+        } catch (_: Throwable) {
+            null
+        }
+        if (packageContext != null) candidates += packageContext
+        for (candidate in candidates) {
+            val names = try {
+                candidate.assets.list(ASSET_DIR)?.toList() ?: emptyList()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (names.isNotEmpty()) return candidate.assets
+        }
+        return null
+    }
+
     private fun builtinEntries(context: Context): List<HchatThemeEntry> {
+        val assets = moduleAssets(context) ?: return emptyList()
         val names: List<String> = try {
-            context.assets.list(ASSET_DIR)?.toList() ?: emptyList()
+            assets.list(ASSET_DIR)?.toList() ?: emptyList()
         } catch (_: Throwable) {
             emptyList()
         }
@@ -205,8 +235,9 @@ internal object HchatThemeRepository {
     }
 
     private fun parseAsset(context: Context, assetName: String): HchatThemeParseResult {
+        val assets = moduleAssets(context) ?: return HchatThemeParser.parse(null)
         val text = try {
-            context.assets.open("$ASSET_DIR/$assetName").use { input ->
+            assets.open("$ASSET_DIR/$assetName").use { input ->
                 input.reader(Charsets.UTF_8).readText()
             }
         } catch (_: Throwable) {
