@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import org.json.JSONObject
 
 internal enum class HchatThemeSource(val label: String) {
     BUILTIN("内置"),
@@ -27,7 +28,8 @@ internal data class HchatThemeEntry(
 
 internal data class HchatThemeImportResult(
     val ok: Boolean,
-    val message: String
+    val message: String,
+    val id: String? = null
 )
 
 /**
@@ -192,6 +194,139 @@ internal object HchatThemeRepository {
     fun exportFileName(entry: HchatThemeEntry): String {
         val ext = if (entry.fileName.endsWith(EXTENSION_ZIP)) EXTENSION_ZIP else EXTENSION_JSON
         return "${sanitizeFileName(entry.id)}-v${sanitizeFileName(entry.version)}$ext"
+    }
+
+    /**
+     * 新建自定义主题：克隆基础主题包（默认内置 VisionGlass），覆盖 tokens/legacy 里可编辑的颜色，
+     * 重新打包写入用户主题目录并解压资源，返回新包 id（调用方用 [HchatThemeStore.select] 应用）。
+     *
+     * [colorOverrides] 值形如 `#RRGGBB` / `#AARRGGBB`；只接受主题注册表里的颜色类 token。
+     */
+    fun createCustomTheme(
+        context: Context,
+        base: HchatThemeEntry?,
+        name: String,
+        colorOverrides: Map<String, String>
+    ): HchatThemeImportResult {
+        val baseEntry = base ?: builtinEntries(context).firstOrNull()
+            ?: return HchatThemeImportResult(false, "找不到可用于克隆的基础主题")
+        val raw = readRawBytes(context, baseEntry)
+            ?: return HchatThemeImportResult(false, "读取基础主题失败")
+        val themeText = readThemeJson(raw)
+            ?: return HchatThemeImportResult(false, "基础主题缺少 theme.json")
+        val root = try {
+            JSONObject(themeText)
+        } catch (_: Throwable) {
+            return HchatThemeImportResult(false, "基础主题不是合法 JSON")
+        }
+        val cleaned = LinkedHashMap<String, String>()
+        for ((key, value) in colorOverrides) {
+            val normalized = normalizeHexColor(value) ?: continue
+            if (HchatTokenRegistry.spec(key)?.kind == HchatTokenKind.COLOR) cleaned[key] = normalized
+        }
+        val cleanName = name.trim().ifEmpty { "我的主题" }.take(24)
+        val newId = "custom.t" + java.lang.Long.toString(System.currentTimeMillis() and 0xFFFFFFFL, 36)
+        try {
+            root.put("id", newId)
+            root.put("name", cleanName)
+            root.put("version", "1.0.0")
+            root.put("author", "我")
+            root.put("description", "基于「${baseEntry.name}」自定义")
+            root.remove("extends")
+            val tokens = root.optJSONObject("tokens") ?: JSONObject().also { root.put("tokens", it) }
+            for ((key, value) in cleaned) tokens.put(key, value)
+            // 组件级值优先于 tokens，气泡文字色要同步改，否则主题值不生效
+            val bubbleComp = root.optJSONObject("components")?.optJSONObject("widget.messageBubble")
+            if (bubbleComp != null) {
+                cleaned["bubbleInText"]?.let { bubbleComp.put("bubbleInText", it) }
+                cleaned["bubbleOutText"]?.let { bubbleComp.put("bubbleOutText", it) }
+            }
+            val legacy = root.optJSONObject("legacy") ?: JSONObject().also { root.put("legacy", it) }
+            val textCfg = legacy.optJSONObject("Hchat_message_text_color_config")
+                ?: JSONObject().also { legacy.put("Hchat_message_text_color_config", it) }
+            cleaned["bubbleInText"]?.let { textCfg.put("message_text_color_left_light", it) }
+            cleaned["bubbleOutText"]?.let { textCfg.put("message_text_color_right_light", it) }
+            textCfg.put("message_text_color_enable", true)
+        } catch (_: Throwable) {
+            return HchatThemeImportResult(false, "生成主题内容失败")
+        }
+        val rebuilt = try {
+            rebuildZip(raw, root.toString())
+        } catch (_: Throwable) {
+            null
+        } ?: return HchatThemeImportResult(false, "重新打包主题失败")
+        val parsed = parseZipBytes(rebuilt)
+        if (parsed.pack == null) {
+            val reason = parsed.report.fatal.firstOrNull() ?: "校验失败"
+            return HchatThemeImportResult(false, "生成的主题包未通过校验：$reason")
+        }
+        val dir = userDir(context)
+        if (!dir.isDirectory && !dir.mkdirs()) {
+            return HchatThemeImportResult(false, "无法创建主题目录")
+        }
+        val file = File(dir, sanitizeFileName(newId) + EXTENSION_ZIP)
+        try {
+            file.writeBytes(rebuilt)
+        } catch (_: Throwable) {
+            return HchatThemeImportResult(false, "保存主题包失败")
+        }
+        HchatThemeAssets.extract(context, newId, ByteArrayInputStream(rebuilt))
+        return HchatThemeImportResult(true, "已保存自定义主题「$cleanName」", newId)
+    }
+
+    private fun normalizeHexColor(raw: String): String? {
+        val text = raw.trim().removePrefix("#").uppercase()
+        return when {
+            text.length == 6 && text.all { it in "0123456789ABCDEF" } -> "#FF$text"
+            text.length == 8 && text.all { it in "0123456789ABCDEF" } -> "#$text"
+            else -> null
+        }
+    }
+
+    private fun readThemeJson(zipBytes: ByteArray): String? {
+        return try {
+            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val entryName = entry.name.replace('\\', '/')
+                    if (!entry.isDirectory && (entryName == ZIP_ENTRY_THEME || entryName.endsWith("/$ZIP_ENTRY_THEME"))) {
+                        val text = readLimitedText(zip.readBytes())
+                        zip.closeEntry()
+                        return text
+                    }
+                    zip.closeEntry()
+                }
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun rebuildZip(raw: ByteArray, newThemeJson: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream(raw.size + 256)
+        java.util.zip.ZipOutputStream(out).use { zos ->
+            ZipInputStream(ByteArrayInputStream(raw)).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    val entryName = entry.name.replace('\\', '/')
+                    if (!entry.isDirectory && entryName == ZIP_ENTRY_THEME) {
+                        zos.putNextEntry(java.util.zip.ZipEntry(ZIP_ENTRY_THEME))
+                        zos.write(newThemeJson.toByteArray(Charsets.UTF_8))
+                        zos.closeEntry()
+                    } else if (entry.isDirectory) {
+                        zos.putNextEntry(java.util.zip.ZipEntry(if (entryName.endsWith("/")) entryName else "$entryName/"))
+                        zos.closeEntry()
+                    } else {
+                        zos.putNextEntry(java.util.zip.ZipEntry(entryName))
+                        zis.copyTo(zos)
+                        zos.closeEntry()
+                    }
+                    zis.closeEntry()
+                }
+            }
+        }
+        return out.toByteArray()
     }
 
     fun deleteImported(context: Context, id: String): Boolean {

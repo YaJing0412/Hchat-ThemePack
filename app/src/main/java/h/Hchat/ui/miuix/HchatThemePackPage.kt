@@ -4,19 +4,37 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import h.Hchat.ui.theme.formatHchatHexColor
+import h.Hchat.ui.theme.parseHchatHexColor
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import h.Hchat.ui.theme.HchatThemeAppearance
@@ -26,6 +44,8 @@ import h.Hchat.ui.theme.HchatThemeSource
 import h.Hchat.ui.theme.HchatThemeStore
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 主题包设置页：选择浅色/深色模式使用的主题包（内置 Cover Light / Cover Dark + 用户导入）。
@@ -45,6 +65,21 @@ internal fun HchatThemePackMiuixPage(
     val selectedLight = HchatThemeStore.selectedPackId(context, false)
     val selectedDark = HchatThemeStore.selectedPackId(context, true)
     val activity = context as? Activity
+    var showEditor by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("我的主题") }
+    val draftColors = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(showEditor) {
+        if (showEditor) listState.animateScrollToItem(1)
+    }
+    fun openEditor() {
+        val theme = HchatThemeStore.current(context, false)
+        draftName = "我的主题"
+        draftColors.clear()
+        for ((key, _) in EDITABLE_COLORS) {
+            draftColors[key] = formatHchatHexColor(theme.color(key))
+        }
+        showEditor = true
+    }
 
     PageScaffold(
         title = "主题包",
@@ -76,6 +111,46 @@ internal fun HchatThemePackMiuixPage(
                         HchatThemeStore.select(context, false, null)
                         HchatThemeStore.select(context, true, null)
                         Toast.makeText(context, "已恢复内置默认主题", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            if (showEditor) {
+                item {
+                    SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "新建自定义主题")
+                }
+                item {
+                    SettingsCard {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            ThemeEditorField("主题名称", draftName) { draftName = it }
+                            EDITABLE_COLORS.forEach { (key, label) ->
+                                ThemeEditorField(label, draftColors[key] ?: "") { draftColors[key] = it }
+                            }
+                            ThemeMiniPreview(draftColors)
+                        }
+                    }
+                }
+                item {
+                    SettingsCard {
+                        ActionRow(
+                            title = "保存并应用（浅色模式）",
+                            summary = "保存为已导入主题包，之后可继续导出分享"
+                        ) {
+                            val base = entries.firstOrNull { it.id == "visionglass" } ?: entries.firstOrNull()
+                            val result = HchatThemeRepository.createCustomTheme(
+                                context, base, draftName, draftColors.toMap()
+                            )
+                            if (result.ok && result.id != null) {
+                                HchatThemeStore.select(context, false, result.id)
+                                showEditor = false
+                                reload += 1
+                            }
+                            Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                        }
+                        InsetDivider()
+                        ActionRow(title = "取消", summary = "放弃这次编辑") { showEditor = false }
                     }
                 }
             }
@@ -127,6 +202,18 @@ internal fun HchatThemePackMiuixPage(
             }
 
             item {
+                SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "自定义")
+            }
+            item {
+                SettingsCard {
+                    ActionRow(
+                        title = "新建自定义主题",
+                        summary = "改颜色生成自己的主题包（基于 VisionGlass），带预览"
+                    ) { openEditor() }
+                }
+            }
+
+            item {
                 SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "导入")
             }
             item {
@@ -172,6 +259,77 @@ internal fun HchatThemePackMiuixPage(
                     }
                 }
             }
+        }
+    }
+}
+
+private val EDITABLE_COLORS = linkedMapOf(
+    "accent" to "强调色（按钮 / 选中）",
+    "page" to "页面背景",
+    "textPrimary" to "主文字色",
+    "bubbleOut" to "右侧气泡底色",
+    "bubbleOutText" to "右侧气泡文字",
+    "bubbleIn" to "左侧气泡底色",
+    "bubbleInText" to "左侧气泡文字"
+)
+
+@Composable
+private fun ThemeEditorField(label: String, value: String, onValueChange: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text(
+            text = label,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(MiuixTheme.colorScheme.secondaryVariant)
+                .border(1.dp, MiuixTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
+}
+
+private fun previewColor(hex: String): Color = try {
+    Color(parseHchatHexColor(hex.trim()))
+} catch (_: Throwable) {
+    Color(0xFF888888)
+}
+
+@Composable
+private fun ThemeMiniPreview(colors: Map<String, String>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(previewColor(colors["page"] ?: "#FAFAFA"))
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(previewColor(colors["bubbleIn"] ?: "#FFFFFF"))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text("对方消息", color = previewColor(colors["bubbleInText"] ?: "#1C1C1E"), fontSize = 13.sp)
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(previewColor(colors["bubbleOut"] ?: "#19B94D"))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text("我的消息", color = previewColor(colors["bubbleOutText"] ?: "#FFFFFF"), fontSize = 13.sp)
         }
     }
 }
