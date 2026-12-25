@@ -349,6 +349,10 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 runCatching { dumpHits(decor, 540, 135, "strip", state) }
                 runCatching { dumpTopRegion(decor, state) }
             }
+            if (nowMs - lastRowDump > 5000L) {
+                lastRowDump = nowMs
+                runCatching { dumpRows(decor, state, activity.javaClass.simpleName) }
+            }
             val sig = activity.javaClass.simpleName + "|clear=" + counts.cleared + "|cards=" + counts.cards + "|bars=" + counts.bars
             if (sig != lastLogSig) {
                 lastLogSig = sig
@@ -530,6 +534,14 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             if (v.alpha != 0f) v.alpha = 0f
             return
         }
+        // 分隔细线（1-3dp 全宽 View）：所有页面、任意位置一律清透明
+        if (v.width >= state.sw * 0.8f && v.height in 1..state.dp(3f)) {
+            val lb = v.background
+            if (lb != null && lb !is BackdropDrawable && lb !is BackdropSliceDrawable && lb !is GlassCardDrawable) {
+                v.background = null
+                state.counts.cleared++
+            }
+        }
         val bg = v.background
         if (bg is GlassCardDrawable) {
             // 状态栏区域（y≈0 的整屏宽细条）之前被误套了玻璃卡片 → 改回透明
@@ -606,7 +618,14 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                     v.background = null
                     counts.cleared++
                 }
-                isLooseRow(v, state) -> styleRow(v, state)
+                isLooseRow(v, state) -> {
+                    if (isBlankRow(v)) {
+                        v.background = null
+                        counts.cleared++
+                    } else {
+                        styleRow(v, state)
+                    }
+                }
             }
         }
 
@@ -651,13 +670,24 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         return loc[1] >= 0 && loc[1] <= state.dp(130f)
     }
 
-    /** 不在列表里、但长得像整行条目的不透明底板（如会话页顶部「已登录 Windows 电脑」header）。 */
+    /** 不在列表里、但长得像整行条目的不透明底板（会话 header、设置页白行、我页资料块）。 */
     private fun isLooseRow(v: View, state: State): Boolean {
         if (v.width < state.sw * 0.82f) return false
-        if (v.height < state.dp(24f) || v.height > state.dp(150f)) return false
+        if (v.height < state.dp(24f) || v.height > state.dp(420f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         return loc[1] > state.dp(96f)
+    }
+
+    /** 空占位行（没有任何可见有尺寸的子 View）：不套卡片，直接清透明。 */
+    private fun isBlankRow(v: View): Boolean {
+        if (v !is ViewGroup) return true
+        if (v.childCount == 0) return true
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i) ?: continue
+            if (c.visibility == View.VISIBLE && c.width > 0 && c.height > 0) return false
+        }
+        return true
     }
 
     private fun isListClass(name: String, v: View): Boolean {
@@ -721,6 +751,13 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             }
             if (child.height < state.minRowH) continue
             if (child.width < listW * 0.5f) continue
+            if (isBlankRow(child)) {
+                if (child.background is GlassCardDrawable) {
+                    child.background = null
+                    state.counts.cleared++
+                }
+                continue
+            }
             styleRow(child, state)
         }
     }
@@ -743,9 +780,9 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (row.width > 0 && row.height > 0) stripRowFills(row, 0, state)
     }
 
-    /** 行内盖住整行的不透明底板（白底/九宫格/状态列表）清掉，让卡片露出来。 */
+    /** 行内盖住整行的不透明底板（白底/九宫格/状态列表/过渡层）清掉，让卡片露出来。 */
     private fun stripRowFills(v: View, depth: Int, state: State) {
-        if (depth > 3 || v !is ViewGroup) return
+        if (depth > 6 || v !is ViewGroup) return
         val pw = v.width
         val ph = v.height
         for (i in 0 until v.childCount) {
@@ -753,8 +790,8 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             if (!c.isShown) continue
             val d = c.background
             if (d != null && d !is GlassCardDrawable && d !is BackdropDrawable && d !is BackdropSliceDrawable) {
-                val wide = pw > 0 && c.width * 10 >= pw * 6
-                val tall = ph > 0 && c.height * 10 >= ph * 45
+                val wide = pw > 0 && c.width * 10 >= pw * 5
+                val tall = ph > 0 && c.height * 10 >= ph * 30
                 if (wide && tall) {
                     c.background = null
                     state.counts.cleared++
@@ -785,17 +822,19 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     private fun isOpaqueSolid(v: View): Boolean {
         val d = v.background ?: return false
-        if (d is BackdropDrawable || d is GlassCardDrawable) return false
+        if (d is BackdropDrawable || d is BackdropSliceDrawable || d is GlassCardDrawable) return false
         if (d is ColorDrawable) return android.graphics.Color.alpha(d.color) > 200
         if (d is GradientDrawable) {
             val c = d.color?.defaultColor ?: return false
             return android.graphics.Color.alpha(c) > 200
         }
         val n = d.javaClass.name
+        // 其余类型（NinePatch / StateList / Inset / Ripple / 自定义 Shape 等）一律按不透明底处理，
+        // 由调用方按尺寸/位置决定要不要清；设置页白行就是 Ripple 类背景之前漏掉了。
         if (n.contains("NinePatchDrawable") || n.contains("StateListDrawable") || n.contains("InsetDrawable")) {
             return v.width >= (40 * density).toInt() && v.height >= (20 * density).toInt()
         }
-        return false
+        return v.width >= (40 * density).toInt() && v.height >= (20 * density).toInt()
     }
 
     // ── Drawable ──────────────────────────────────────────────────────────────
@@ -933,6 +972,39 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     private var dumpDiag = true
     private var lastHitDump = 0L
+    private var lastRowDump = 0L
+    private var lastRowSig = ""
+
+    /** 诊断：列出当前屏幕上所有全宽候选行的类名/尺寸/位置/背景类（任意页面，5 秒一次，内容变了才打）。 */
+    private fun dumpRows(root: View, state: State, act: String) {
+        val out = ArrayList<String>()
+        val gr = android.graphics.Rect()
+        fun walk(v: View, d: Int) {
+            if (d > 26 || out.size >= 42) return
+            if (!v.isShown) return
+            val w = v.width
+            val h = v.height
+            if (w >= state.sw * 0.8f && h in 1..state.dp(200f) && w <= state.sw + 10 && v.getGlobalVisibleRect(gr)) {
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                val bg = v.background
+                val bg0 = bg?.javaClass?.simpleName?.take(16) ?: "null"
+                val extra = if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else ""
+                val blank = if (isBlankRow(v)) "!blank" else ""
+                out += v.javaClass.name.substringAfterLast('.') + "/" + w + "x" + h + "@" + loc[1] +
+                    "/" + bg0 + extra + blank
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1)
+            }
+        }
+        walk(root, 0)
+        val s = act + ": " + out.joinToString(" ")
+        if (s != lastRowSig) {
+            lastRowSig = s
+            Log.i(TAG, "rows: " + s.take(3600))
+        }
+    }
 
     private fun dumpHits(root: View, px: Int, py: Int, label: String, state: State) {
         val out = ArrayList<String>()
