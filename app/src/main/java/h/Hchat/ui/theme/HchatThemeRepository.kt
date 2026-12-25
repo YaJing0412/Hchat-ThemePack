@@ -234,67 +234,56 @@ internal object HchatThemeRepository {
         }
     }
 
-    private fun moduleContext(context: Context): Context? {
-        val candidates = ArrayList<Context>(2)
-        candidates += context
-        val packageContext = try {
-            context.createPackageContext(
+    /** 模块 APK 内置主题包清单。固定列表而不是 assets.list()：host 进程里 context.assets 是微信资源，动态扫会读到空。 */
+    private val BUILTIN_THEME_FILES = listOf("visionglass.hctheme.zip")
+
+    private fun contexts(context: Context): List<Context> {
+        val out = ArrayList<Context>(2)
+        out += context
+        try {
+            out += context.createPackageContext(
                 BuildConfig.APPLICATION_ID,
                 Context.CONTEXT_IGNORE_SECURITY
             )
         } catch (_: Throwable) {
-            null
         }
-        if (packageContext != null) candidates += packageContext
-        for (candidate in candidates) {
-            val names = try {
-                candidate.assets.list(ASSET_DIR)?.toList() ?: emptyList()
+        return out
+    }
+
+    /** 按文件名读内置 assets：逐个候选 Context 尝试 open，哪个能读到用哪个。 */
+    private fun readBuiltin(context: Context, name: String): ByteArray? {
+        for (candidate in contexts(context)) {
+            val bytes = try {
+                candidate.assets.open("$ASSET_DIR/$name").use { it.readBytes() }
             } catch (_: Throwable) {
-                emptyList()
+                null
             }
-            if (names.isNotEmpty()) return candidate
+            if (bytes != null && bytes.isNotEmpty()) return bytes
         }
         return null
     }
 
     private fun builtinEntries(context: Context): List<HchatThemeEntry> {
-        val module = moduleContext(context) ?: return emptyList()
-        val names: List<String> = try {
-            module.assets.list(ASSET_DIR)?.toList() ?: emptyList()
-        } catch (_: Throwable) {
-            emptyList()
-        }
         val out = ArrayList<HchatThemeEntry>()
-        for (name in names) {
-            if (!name.endsWith(EXTENSION_ZIP) && !name.endsWith(".json")) continue
-            val parsed: HchatThemeParseResult
-            var zipBytes: ByteArray? = null
-            if (name.endsWith(EXTENSION_ZIP)) {
-                zipBytes = try {
-                    module.assets.open("$ASSET_DIR/$name").use { it.readBytes() }
-                } catch (_: Throwable) {
-                    null
-                }
-                parsed = if (zipBytes == null) {
-                    HchatThemeParseResult(null, HchatThemeReport(false, listOf("读取失败"), emptyList()))
-                } else {
-                    parseZipBytes(zipBytes)
-                }
+        for (name in BUILTIN_THEME_FILES) {
+            val bytes = readBuiltin(context, name)
+            if (bytes == null) {
+                HLog.e("$TAG 内置主题包读取失败：$name")
+                continue
+            }
+            val isZip = name.endsWith(EXTENSION_ZIP)
+            val parsed = if (isZip) {
+                parseZipBytes(bytes)
             } else {
-                val text = try {
-                    module.assets.open("$ASSET_DIR/$name").use { it.reader(Charsets.UTF_8).readText() }
-                } catch (_: Throwable) {
-                    null
-                }
-                parsed = HchatThemeParser.parse(text)
+                HchatThemeParser.parse(String(bytes, Charsets.UTF_8))
             }
             val pack = parsed.pack
             if (pack == null) {
                 HLog.e("$TAG 内置主题包校验失败：$name ${parsed.report.fatal.joinToString("；")}")
                 continue
             }
-            if (zipBytes != null) {
-                HchatThemeAssets.extract(context, pack.id, ByteArrayInputStream(zipBytes))
+            if (isZip) {
+                HchatThemeAssets.extract(context, pack.id, ByteArrayInputStream(bytes))
             }
             out += pack.toEntry(HchatThemeSource.BUILTIN, name)
         }
@@ -328,21 +317,11 @@ internal object HchatThemeRepository {
     private fun readEntry(context: Context, entry: HchatThemeEntry): HchatThemeParseResult {
         return when (entry.source) {
             HchatThemeSource.BUILTIN -> {
-                val module = moduleContext(context) ?: return HchatThemeParser.parse(null)
+                val bytes = readBuiltin(context, entry.fileName) ?: return HchatThemeParser.parse(null)
                 if (entry.fileName.endsWith(EXTENSION_ZIP)) {
-                    val bytes = try {
-                        module.assets.open("$ASSET_DIR/${entry.fileName}").use { it.readBytes() }
-                    } catch (_: Throwable) {
-                        null
-                    } ?: return HchatThemeParser.parse(null)
                     parseZipBytes(bytes)
                 } else {
-                    val text = try {
-                        module.assets.open("$ASSET_DIR/${entry.fileName}").use { it.reader(Charsets.UTF_8).readText() }
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    HchatThemeParser.parse(text)
+                    HchatThemeParser.parse(String(bytes, Charsets.UTF_8))
                 }
             }
             HchatThemeSource.IMPORTED -> parseFile(File(userDir(context), entry.fileName))

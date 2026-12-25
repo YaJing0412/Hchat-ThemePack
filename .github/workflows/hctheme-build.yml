@@ -42,14 +42,10 @@ jobs:
           echo "HCAT_VERSION_NAME=6.7.38-theme.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           echo "HCAT_VERSION_CODE=$((800 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
-      - name: 生成临时签名证书
+      - name: 固定调试签名环境变量
         run: |
           set -e
           mkdir -p app/keystore
-          keytool -genkeypair -noprompt -keystore "app/keystore/。。.jks" \
-            -storepass hchat-theme-build -keypass hchat-theme-build \
-            -alias hchat -keyalg RSA -keysize 2048 -validity 3650 \
-            -dname "CN=Hchat Theme Debug, OU=Hchat, O=Hchat, L=Local, ST=Local, C=CN"
           echo "HCAT_STORE_PASSWORD=hchat-theme-build" >> "$GITHUB_ENV"
           echo "HCAT_KEY_ALIAS=hchat" >> "$GITHUB_ENV"
           echo "HCAT_KEY_PASSWORD=hchat-theme-build" >> "$GITHUB_ENV"

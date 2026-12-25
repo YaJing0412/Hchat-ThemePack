@@ -26,6 +26,14 @@ android {
     }
 
     signingConfigs {
+        // 固定调试签名：仓库内 signing/debug.p12，覆盖安装不换签名
+        create("yuDebug") {
+            storeFile = rootProject.file("signing/debug.p12")
+            storePassword = "yutheme-debug-2026"
+            keyAlias = "yutheme"
+            keyPassword = "yutheme-debug-2026"
+        }
+
         create("。。") {
             storeFile = file("keystore/。。.jks")
             storePassword = providers.environmentVariable("HCAT_STORE_PASSWORD").orNull
@@ -38,6 +46,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("yuDebug")
+        }
         release {
             signingConfig = signingConfigs.getByName("。。")
             isMinifyEnabled = true
