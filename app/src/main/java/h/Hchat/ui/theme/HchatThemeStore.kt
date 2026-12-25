@@ -19,12 +19,15 @@ internal object HchatThemeStore {
     const val KEY_PACK_LIGHT = "theme.pack.light"
     const val KEY_PACK_DARK = "theme.pack.dark"
 
+    private const val KEY_BASELINE_PREFIX = "theme.base."
+
     private const val TAG = "[Hchat:Theme]"
 
     private val lightTheme = mutableStateOf<HchatTheme?>(null)
     private val darkTheme = mutableStateOf<HchatTheme?>(null)
     private var appContext: Context? = null
     private var prefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private val baselineCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     @Synchronized
     fun ensureInit(context: Context) {
@@ -65,7 +68,43 @@ internal object HchatThemeStore {
         val editor = prefs.edit()
         if (packId.isNullOrBlank()) editor.remove(key) else editor.putString(key, packId)
         editor.apply()
+        clearBaselines(prefs)
         refresh(app, prefs)
+    }
+
+    /**
+     * 旧配置「基线」：主题启用那一刻旧配置里该键的原始值。之后旧配置里这一键的值只要
+     * 与基线相同就仍由主题接管，一旦被用户改成别的值（含恢复默认）就视为用户自定义，主题让位。
+     * 第一次读取时懒写入 `Hchat_theme_config` 的 `theme.base.<prefs>|<key>`。
+     */
+    fun baselineOf(context: Context, prefsName: String, key: String, rawValue: String): String {
+        ensureInit(context)
+        val id = prefsName + "|" + key
+        baselineCache[id]?.let { return it }
+        val app = appContext ?: context.applicationContext ?: context
+        val prefs = HchatStorage.preferences(app, PREFS_NAME)
+        val storedKey = KEY_BASELINE_PREFIX + id
+        val stored = prefs.getString(storedKey, null)
+        if (stored != null) {
+            baselineCache[id] = stored
+            return stored
+        }
+        prefs.edit().putString(storedKey, rawValue).apply()
+        baselineCache[id] = rawValue
+        return rawValue
+    }
+
+    private fun clearBaselines(prefs: SharedPreferences) {
+        baselineCache.clear()
+        val keys = try {
+            prefs.all.keys.filter { it.startsWith(KEY_BASELINE_PREFIX) }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (keys.isEmpty()) return
+        val editor = prefs.edit()
+        for (key in keys) editor.remove(key)
+        editor.apply()
     }
 
     private fun refresh(app: Context, prefs: SharedPreferences) {

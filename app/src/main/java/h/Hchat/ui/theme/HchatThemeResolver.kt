@@ -4,7 +4,8 @@ internal data class HchatThemeLayer(
     val tokens: Map<String, HchatTokenValue>,
     val components: Map<String, Map<String, HchatTokenValue>>,
     val scenes: Map<String, HchatSceneOverlay>,
-    val variantTokens: Map<String, HchatTokenValue>
+    val variantTokens: Map<String, HchatTokenValue>,
+    val legacy: Map<String, Map<String, HchatLegacyValue>> = emptyMap()
 )
 
 /**
@@ -40,6 +41,27 @@ internal class HchatTheme(
         if (value is HchatTokenValue.FlagValue) return value.value
         val fallback = HchatTokenRegistry.defaultFor(token, dark)
         return (fallback as? HchatTokenValue.FlagValue)?.value ?: false
+    }
+
+    /** 任意 token 的最终值（主题链找不到时回落到注册表默认）。 */
+    fun value(token: String, component: String? = null): HchatTokenValue? {
+        return lookup(token, component, null) ?: HchatTokenRegistry.defaultFor(token, dark)
+    }
+
+    /** `legacy` 段按「子包 → 父包」顺序查第一个命中的旧键覆盖。 */
+    fun legacyValue(prefsName: String, key: String): HchatLegacyValue? {
+        for (layer in layers) {
+            val value = layer.legacy[prefsName]?.get(key)
+            if (value != null) return value
+        }
+        return null
+    }
+
+    /** 当前主题包在 `legacy` 段里声明过的配置文件名（供 overlay 判断是否覆盖）。 */
+    fun legacyPrefsNames(): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (layer in layers) out += layer.legacy.keys
+        return out
     }
 
     private fun lookup(token: String, component: String?, scene: String?): HchatTokenValue? {
@@ -114,7 +136,8 @@ internal object HchatThemeResolver {
             tokens = pack.tokens,
             components = pack.components,
             scenes = pack.scenes,
-            variantTokens = variant
+            variantTokens = variant,
+            legacy = pack.legacy
         )
     }
 }

@@ -69,7 +69,10 @@
     "spaceCardPaddingH": 12,
     "spaceRowPaddingV": 14,
     "spaceCardGap": 12,
-    "dividerInset": 16
+    "dividerInset": 16,
+    "glassEnabled": true,
+    "bubbleGap": 2,
+    "bubblePaddingV": 7
   },
   "components": {
     "settings.card": {
@@ -155,6 +158,45 @@
         "dividerInset": 16,
         "surface": "#FFFFFF"
       }
+    }
+  },
+  "legacy": {
+    "Hchat_message_bubble_config": {
+      "message_bubble_enable": true,
+      "message_bubble_liquid_enable": true
+    },
+    "Hchat_message_text_color_config": {
+      "message_text_color_enable": true
+    },
+    "Hchat_home_text_color_config": {
+      "home_text_color_enable": true
+    },
+    "Hchat_floating_chat_footer_config": {
+      "enable": true,
+      "side_margin": 12,
+      "bottom_margin": 6,
+      "input_padding_left": 14,
+      "input_padding_right": 14
+    },
+    "Hchat_floating_chat_topbar_config": {
+      "enable": true,
+      "side_margin": 10,
+      "top_margin": 4
+    },
+    "Hchat_quick_toolbar_config": {
+      "enable": true,
+      "bar_height": 34,
+      "icon_size": 16,
+      "bottom_gap": 6
+    },
+    "Hchat_home_list_card_config": {
+      "enable": true,
+      "side_margin": 10,
+      "vertical_gap": 6,
+      "profile_side_margin": 10
+    },
+    "Hchat_home_top_menu_config": {
+      "enable": true
     }
   }
 }

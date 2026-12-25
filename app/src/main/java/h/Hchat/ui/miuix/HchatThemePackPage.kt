@@ -67,6 +67,8 @@ internal fun HchatThemePackMiuixPage(
                     InsetDivider()
                     InfoRow(label = "深色模式", value = darkTheme.displayName)
                     InsetDivider()
+                    InfoRow(label = "生效范围", value = "气泡 / 底栏 / 顶栏 / 工具栏 / 列表卡 / 菜单")
+                    InsetDivider()
                     ActionRow(
                         title = "恢复内置默认",
                         summary = "清除已选主题包，回到内置默认观感"

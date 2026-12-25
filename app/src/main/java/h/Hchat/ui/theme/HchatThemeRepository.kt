@@ -38,19 +38,36 @@ internal object HchatThemeRepository {
     private const val EXTENSION = ".hctheme.json"
 
     fun list(context: Context): List<HchatThemeEntry> {
-        val out = ArrayList<HchatThemeEntry>()
-        val seen = HashSet<String>()
-        for (entry in importedEntries(context)) {
-            if (seen.add(entry.id)) out += entry
-        }
+        // 同 id 时：版本更高者胜；版本相同以内置为准（用户导入的旧副本不会盖掉模块自带的新版主题包）
+        val byId = LinkedHashMap<String, HchatThemeEntry>()
         for (entry in builtinEntries(context)) {
-            if (seen.add(entry.id)) out += entry
+            byId[entry.id] = entry
         }
-        return out.sortedWith(
+        for (entry in importedEntries(context)) {
+            val builtin = byId[entry.id]
+            if (builtin == null) {
+                byId[entry.id] = entry
+            } else if (versionGreater(entry.version, builtin.version)) {
+                byId[entry.id] = entry
+            }
+        }
+        return byId.values.sortedWith(
             compareBy<HchatThemeEntry> { it.source.ordinal }
                 .thenBy { it.name }
                 .thenBy { it.id }
         )
+    }
+
+    private fun versionGreater(a: String, b: String): Boolean {
+        val left = a.split('.')
+        val right = b.split('.')
+        val size = maxOf(left.size, right.size)
+        for (index in 0 until size) {
+            val l = left.getOrNull(index)?.toIntOrNull() ?: 0
+            val r = right.getOrNull(index)?.toIntOrNull() ?: 0
+            if (l != r) return l > r
+        }
+        return false
     }
 
     fun find(context: Context, id: String): HchatThemeEntry? =

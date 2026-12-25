@@ -21,7 +21,7 @@ internal object HchatThemeParser {
     private val TOP_LEVEL_KEYS = setOf(
         "format", "schemaVersion", "id", "name", "version", "appearance",
         "extends", "author", "description", "tags", "reference",
-        "pendingCalibration", "requires", "tokens", "components", "scenes", "variants"
+        "pendingCalibration", "requires", "tokens", "components", "scenes", "variants", "legacy"
     )
 
     private class Context {
@@ -210,6 +210,52 @@ internal object HchatThemeParser {
             ctx.fatal += "appearance=both 需要 variants.light 与 variants.dark"
         }
 
+        val legacy = LinkedHashMap<String, Map<String, HchatLegacyValue>>()
+        val legacyObj = root.optJSONObject("legacy")
+        if (legacyObj != null) {
+            val prefsKeys = legacyObj.keys()
+            while (prefsKeys.hasNext()) {
+                val prefsName = prefsKeys.next()
+                if (!HchatThemeBindings.allowsLegacy(prefsName)) {
+                    ctx.fatal += "legacy 不允许覆盖该配置：$prefsName"
+                    continue
+                }
+                val item = legacyObj.optJSONObject(prefsName)
+                if (item == null) {
+                    ctx.fatal += "legacy.$prefsName 需为对象"
+                    continue
+                }
+                val values = LinkedHashMap<String, HchatLegacyValue>()
+                val itemKeys = item.keys()
+                while (itemKeys.hasNext()) {
+                    val key = itemKeys.next()
+                    val raw = item.opt(key)
+                    val parsedValue: HchatLegacyValue? = when (raw) {
+                        is Boolean -> HchatLegacyValue.Flag(raw)
+                        is Number -> {
+                            val asDouble = raw.toDouble()
+                            val asInt = asDouble.toInt()
+                            if (asDouble == asInt.toDouble()) {
+                                HchatLegacyValue.Num(asInt)
+                            } else {
+                                ctx.fatal += "legacy.$prefsName.$key 需要整数"
+                                null
+                            }
+                        }
+                        is String -> HchatLegacyValue.Text(raw)
+                        else -> {
+                            ctx.fatal += "legacy.$prefsName.$key 只支持数值/布尔/字符串"
+                            null
+                        }
+                    }
+                    if (parsedValue != null) values[key] = parsedValue
+                }
+                legacy[prefsName] = values
+            }
+        } else if (root.has("legacy")) {
+            ctx.fatal += "legacy 需为对象"
+        }
+
         val pendingCalibration = ArrayList<String>()
         val pendingArray = root.optJSONArray("pendingCalibration")
         if (pendingArray != null) {
@@ -231,7 +277,8 @@ internal object HchatThemeParser {
             components = components,
             scenes = scenes,
             variants = variants,
-            pendingCalibration = pendingCalibration
+            pendingCalibration = pendingCalibration,
+            legacy = legacy
         )
         return result(pack, ctx)
     }

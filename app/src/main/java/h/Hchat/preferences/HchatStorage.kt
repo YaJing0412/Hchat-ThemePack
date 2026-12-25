@@ -16,11 +16,11 @@ object HchatStorage {
     fun preferences(context: Context, name: String): SharedPreferences {
         val appContext = context.applicationContext ?: context
         val cacheKey = cacheKey(appContext, name)
-        cache[cacheKey]?.let { return it }
+        cache[cacheKey]?.let { return h.Hchat.ui.theme.HchatThemeOverlay.wrap(appContext, name, it) }
 
         val created = create(appContext, name)
         val existing = cache.putIfAbsent(cacheKey, created)
-        return existing ?: created
+        return h.Hchat.ui.theme.HchatThemeOverlay.wrap(appContext, name, existing ?: created)
     }
 
     @JvmStatic
@@ -37,7 +37,8 @@ object HchatStorage {
                 runCatching { stale.close() }
                     .onFailure { HLog.e("$TAG 关闭失效配置失败: $name ${it.message}", it) }
             }
-            return create(appContext, name).also { cache[cacheKey] = it }
+            val reopened = create(appContext, name).also { cache[cacheKey] = it }
+            return h.Hchat.ui.theme.HchatThemeOverlay.wrap(appContext, name, reopened)
         }
     }
 

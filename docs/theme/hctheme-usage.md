@@ -58,7 +58,7 @@
 | 文件 | 作用 |
 |---|---|
 | `app/src/main/java/h/Hchat/ui/theme/HchatThemeValues.kt` | `HchatTokenValue`（Color/Number/Bool）、`HchatTokenSpec`、`parseHchatHexColor` |
-| `.../ui/theme/HchatTokenRegistry.kt` | 44 个 token 注册表（名称/类型/范围/浅深默认值）、18 个 componentId、5 个 sceneId |
+| `.../ui/theme/HchatTokenRegistry.kt` | 47 个 token 注册表（名称/类型/范围/浅深默认值）、18 个 componentId、5 个 sceneId |
 | `.../ui/theme/HchatThemePack.kt` | `HchatThemeAppearance`、`HchatSceneOverlay`、`HchatThemePack`、`HchatThemeReport`、`HchatThemeParseResult` |
 | `.../ui/theme/HchatThemeParser.kt` | JSON → 模型（结构/类型/范围校验，未知字段拒绝，越界钳制告警） |
 | `.../ui/theme/HchatThemeResolver.kt` | `extends` 链 + variants + 组件 + 场景合并 → `HchatTheme`（`color/dp/int/bool`） |
@@ -66,6 +66,8 @@
 | `.../ui/theme/HchatThemeStore.kt` | 进程级单例（`mutableStateOf`），`Hchat_theme_config` 读写，prefs 监听后重解析 |
 | `.../ui/theme/LocalHchatTheme.kt` | `compositionLocalOf<HchatTheme>`；`hchatMiuixColors(isDark)`；`HchatTheme.toMiuixColors()` |
 | `.../ui/miuix/HchatThemePackPage.kt` | 「主题包」设置页 + `HchatThemeImportBridge`（SAF 文件选择） |
+| `.../ui/theme/HchatThemeBindings.kt` | token → 旧美化 prefs 键的绑定表 + `legacy` 段白名单 |
+| `.../ui/theme/HchatThemeOverlay.kt` | 旧美化 prefs 的「主题视图」：读经过绑定表，写入仍落旧键（主题值不落盘） |
 
 **已接入主题的消费点**
 
@@ -73,18 +75,44 @@
 - `SettingsCard` 圆角 ← `radiusCard`（组件 `settings.card`）。
 - 11 个 B 端 Compose 叠加层 / Dialog 的 `MiuixTheme(colors=…)` → 同一套 `hchatMiuixColors()`：悬浮底栏、长按菜单、悬浮顶栏（2 处）、快捷工具栏、自定义底栏、会话 Tab、群组快捷弹窗、编辑消息弹窗、群成员头衔弹窗、语音转发弹窗、脚本悬浮玻璃条。
 
+**「主题 → 美化功能」的接线（v2 新增）**
+
+`HchatStorage.preferences(context, name)` 会为 10 个「美化」配置文件包一层主题视图 `HchatThemeOverlayPrefs`，于是 15 个美化功能在**读取**旧配置时拿到的是主题算出来的值：
+
+| 配置文件 | 主题绑定的键（token） |
+|---|---|
+| `Hchat_message_bubble_config` | 气泡圆角/模糊/折射/色散/底色透明度 ← `widget.messageBubble` 的 `radiusBubble`/`blurLevel`/`refractionLevel`/`dispersion`/`glassAlpha`；气泡文字色 `bubbleInText`；气泡上下间距 `bubbleGap`/`bubblePaddingV` |
+| `Hchat_message_text_color_config` | 左/右 × 浅/深 4 个文字色 ← `bubbleInText`/`bubbleOutText`（按固定浅/深变体取） |
+| `Hchat_home_text_color_config` | 首页标题/副标题 ← `textPrimary`/`textSecondary` |
+| `Hchat_floating_chat_footer_config` | 玻璃/模糊/透明度/折射/色散/圆角（`widget.floatingFooter`）；长按菜单参数（`widget.contextMenu`） |
+| `Hchat_floating_chat_topbar_config` | 玻璃/模糊/透明度/折射/色散/圆角（`widget.floatingTopBar`） |
+| `Hchat_quick_toolbar_config` | 玻璃/模糊/透明度/折射/色散/圆角（`widget.quickToolbar`） |
+| `Hchat_home_list_card_config` | 列表卡（`widget.homeListCard`）、菜单（`widget.contextMenu`）、头像卡（`widget.homeListCard.profile`）的对应 token |
+| `Hchat_home_top_menu_config` | 首页右上角菜单（`widget.homeTopMenu`） |
+| `Hchat_custom_bottom_bar_config` | 底栏玻璃/模糊 ← `glassEnabled`/`blurLevel`（`widget.floatingBottomBar`） |
+
+**「什么都能改」的兜底：`legacy` 段**
+
+主题包可以额外写 `"legacy": { "<旧配置文件名>": { "<键>": 值 } }`，直接覆盖 token 没抽出来的参数——边距、间距、内边距、图标尺寸、栏高，以及功能开关（`enable` / `message_bubble_liquid_enable` 等）。白名单见 `HchatThemeBindings.legacyAllowed`（只允许美化相关的 10 个配置文件）。
+
+**优先级与回退**
+
+- `override（用户亲手改过的键）> theme > 内置默认`：主题启用时会记下旧配置里各键的「基线」；旧键值一旦和基线不同（用户自己改了滑杆/开关），该键就由用户值生效。
+- 切换主题（或恢复内置默认）时清空基线，重新开始。
+- **主题值不写入旧键**：`edit()` 仍是旧配置文件本身，所以取消主题/恢复默认后，用户原来的美化设置原样还原。
+
 **尚未接线的（下一步）**
 
-- 玻璃参数 token（`blurLevel` / `glassAlpha` / `refractionLevel` / `dispersion` / `glassStrokeWidth` / `glassHighlight` / `glassShadow` / `radiusControl` / `radiusMenu` / `radiusBubble` / `bubbleTailRadius` / `bubbleIn` / `bubbleOut` …）还没被 B 端执行器（`LiquidGlassCardDrawable`、`ChatLiquidGlassSurface`、气泡、底栏/顶栏/工具栏/列表卡/菜单）消费，它们仍读各自的 legacy 键与 `DEFAULT_*`。
-- 「旧 prefs override > theme > 内置默认」三级合并层尚未接到执行器；本轮解析顺序是「theme > 内置默认」，legacy 值仍按原逻辑生效。
-- 15 个美化页的 `GlassStyleSection` 收口、页内预览、主题页的 warning/`pendingCalibration` 展示、已导入包删除入口等。
-- 本轮**未做真机安装/运行验证**（只有云端编译与 APK 静态校验）。
+- token 里的 `glassTint`/`glassRim`/`glassStrokeWidth`/`glassHighlight`/`glassShadow`/`bubbleTailRadius`/`strokeWidth`/`fontSize*`/`space*` 还没有具体消费点；
+- 主题切换后，已在屏幕上的 View 类叠加层要等下一次 attach/resume 才会重读配置（未做主动广播刷新）；
+- 主题页的 warning/`pendingCalibration` 展示、已导入包删除入口等。
 
 ## 6. 兼容性
 
 - 主题选择只写 `Hchat_theme_config`（另把该 prefs 加进了配置备份列表 `HchatConfigBackup.prefsNames`）。
-- **不写、不改、不删任何 legacy prefs 键**（原有 15 项美化功能的开关、滑杆、颜色、图片槽位读取路径完全没动）。
-- `Hchat_theme_config` 的键：`theme.pack.light`、`theme.pack.dark`（缺省 = 内置默认）。
+- **不写入、不删除任何 legacy prefs 键**：主题只包一层「读视图」（`HchatThemeOverlayPrefs`），旧配置里存的东西原样保留；取消主题即完全回到原行为。
+- `Hchat_theme_config` 的键：`theme.pack.light`、`theme.pack.dark`（缺省 = 内置默认），以及 `theme.base.<prefs>|<key>`（主题启用时的旧值基线）。
+- 同 id 的主题包：版本高者胜，版本相同以内置为准（用户导入的旧副本不会盖住模块自带的新版主题包）。
 
 ## 7. 云端构建
 

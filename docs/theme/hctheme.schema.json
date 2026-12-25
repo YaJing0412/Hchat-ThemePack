@@ -147,6 +147,29 @@
           "$ref": "#/$defs/variant"
         }
       }
+    },
+    "legacy": {
+      "type": "object",
+      "description": "按旧「美化」配置文件名直接覆盖键值（HchatThemeBindings 白名单内才允许）。用于 token 未抽出的参数：边距、尺寸、开关等。",
+      "maxProperties": 16,
+      "additionalProperties": {
+        "type": "object",
+        "maxProperties": 128,
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string",
+              "maxLength": 64
+            }
+          ]
+        }
+      }
     }
   },
   "$defs": {

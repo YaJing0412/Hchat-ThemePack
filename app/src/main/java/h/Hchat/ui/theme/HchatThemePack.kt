@@ -34,7 +34,8 @@ internal data class HchatThemePack(
     val components: Map<String, Map<String, HchatTokenValue>>,
     val scenes: Map<String, HchatSceneOverlay>,
     val variants: Map<HchatThemeAppearance, Map<String, HchatTokenValue>>,
-    val pendingCalibration: List<String>
+    val pendingCalibration: List<String>,
+    val legacy: Map<String, Map<String, HchatLegacyValue>> = emptyMap()
 )
 
 internal data class HchatThemeReport(
