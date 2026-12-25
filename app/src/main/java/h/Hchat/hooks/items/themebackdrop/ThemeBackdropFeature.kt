@@ -673,7 +673,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     /** 不在列表里、但长得像整行条目的不透明底板（会话 header、设置页白行、我页资料块）。 */
     private fun isLooseRow(v: View, state: State): Boolean {
-        if (v.width < state.sw * 0.82f) return false
+        if (v.width < state.sw * 0.78f) return false
         if (v.height < state.dp(24f) || v.height > state.dp(420f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
