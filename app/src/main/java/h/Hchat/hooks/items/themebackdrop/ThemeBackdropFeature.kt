@@ -76,8 +76,10 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     private var currentActivity: WeakReference<Activity>? = null
     private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var scrollListener: ViewTreeObserver.OnScrollChangedListener? = null
     private var listenerDecor: WeakReference<View>? = null
     private var lastLayoutApply = 0L
+    private var lastScrollApply = 0L
     private var applying = false
 
     private var cachedBitmap: Bitmap? = null
@@ -399,17 +401,35 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             }, 90L)
         }
         runCatching { decor.viewTreeObserver.addOnGlobalLayoutListener(listener) }
+        val scroll = ViewTreeObserver.OnScrollChangedListener {
+            if (!active) return@OnScrollChangedListener
+            val act = currentActivity?.get() ?: return@OnScrollChangedListener
+            if (act !== activity) return@OnScrollChangedListener
+            val now = System.currentTimeMillis()
+            if (now - lastScrollApply < 160L) return@OnScrollChangedListener
+            lastScrollApply = now
+            mainHandler.postDelayed({
+                if (!active || currentActivity?.get() !== activity) return@postDelayed
+                if (activity.isFinishing || activity.isDestroyed) return@postDelayed
+                runCatching { applyNow(activity) }.onFailure { Log.i(TAG, "scroll reapply failed: ${it.message}") }
+            }, 70L)
+        }
+        runCatching { decor.viewTreeObserver.addOnScrollChangedListener(scroll) }
         layoutListener = listener
+        scrollListener = scroll
         listenerDecor = WeakReference(decor)
     }
 
     private fun removeListener() {
-        val l = layoutListener ?: return
+        val l = layoutListener
+        val sc = scrollListener
         val d = listenerDecor?.get()
-        runCatching {
-            if (d != null && d.viewTreeObserver.isAlive) d.viewTreeObserver.removeOnGlobalLayoutListener(l)
+        if (d != null && d.viewTreeObserver.isAlive) {
+            runCatching { if (l != null) d.viewTreeObserver.removeOnGlobalLayoutListener(l) }
+            runCatching { if (sc != null) d.viewTreeObserver.removeOnScrollChangedListener(sc) }
         }
         layoutListener = null
+        scrollListener = null
         listenerDecor = null
     }
 
@@ -465,7 +485,11 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         val name = v.javaClass.name
         if (name.contains("Chatting")) return
         val bg = v.background
-        if (bg is GlassCardDrawable) return // 已处理过的卡片行（含子树）
+        if (bg is GlassCardDrawable) {
+            // 已处理过的卡片行直接跳过；底栏每次都要复查内部底板（微信切 tab 可能重置）
+            if (isBottomBar(v, name, state)) clearOpaqueDescendants(v, 0, state)
+            return
+        }
         val counts = state.counts
 
         val isList = isListClass(name, v)
@@ -476,10 +500,27 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         val bottomBar = isBottomBar(v, name, state)
         val topBar = !bottomBar && isTopBarLike(v, name, state)
 
+        if (isOpaqueSolid(v) && !bottomBar && v.width >= state.sw * 0.9f) {
+            // 最底部的导航条/底栏底座（全宽、贴着屏幕下沿）直接清透明，露出窗口壁纸
+            val bl = IntArray(2)
+            v.getLocationOnScreen(bl)
+            if (bl[1] > 0 && bl[1] >= state.sh - state.dp(135f) && v.height <= state.dp(170f)) {
+                v.background = null
+                counts.cleared++
+                if (v is ViewGroup) {
+                    for (i in 0 until v.childCount) processPages(v.getChildAt(i) ?: continue, depth + 1, state)
+                }
+                return
+            }
+        }
         if (isOpaqueSolid(v)) {
             when {
                 bottomBar -> {
-                    applyWallpaperSlice(v, state, counts)
+                    if (bg !is GlassCardDrawable || bg.styleKey != state.barKey) {
+                        v.background = GlassCardDrawable(state.barColor, state.cornerPx)
+                        counts.bars++
+                    }
+                    clearOpaqueDescendants(v, 0, state)
                     return
                 }
                 topBar -> {
@@ -603,6 +644,25 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 }
             }
             stripRowFills(c, depth + 1, state)
+        }
+    }
+
+    /** 清掉底栏内部盖住整条栏的不透明底板（如内层 LinearLayout #f7f7f7），保留小图标/角标。 */
+    private fun clearOpaqueDescendants(v: View, depth: Int, state: State) {
+        if (depth > 8 || v !is ViewGroup) return
+        val pw = v.width
+        val ph = v.height
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i) ?: continue
+            if (!c.isShown) continue
+            if (isOpaqueSolid(c)) {
+                val big = (pw <= 0 || c.width * 10 >= pw * 6) && (ph <= 0 || c.height * 10 >= ph * 4)
+                if (big) {
+                    c.background = null
+                    state.counts.cleared++
+                }
+            }
+            clearOpaqueDescendants(c, depth + 1, state)
         }
     }
 
