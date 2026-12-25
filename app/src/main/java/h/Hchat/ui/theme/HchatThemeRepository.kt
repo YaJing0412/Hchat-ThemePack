@@ -42,6 +42,10 @@ internal data class HchatThemeImportResult(
  */
 internal object HchatThemeRepository {
 
+    /** 模块 APK 路径，由 ModuleEntry 在 LSPosed 回调时写入（lpparam.modulePath）。 */
+    @JvmStatic
+    var moduleApkPath: String? = null
+
     private const val TAG = "[Hchat:Theme]"
     private const val ASSET_DIR = "themes"
     private const val USER_DIR_NAME = "themes"
@@ -273,7 +277,23 @@ internal object HchatThemeRepository {
 
     /** 模块 APK 文件路径：先问 PackageManager，失败则扫 /data/app。 */
     private fun moduleApkCandidates(context: Context): List<String> {
-        val out = ArrayList<String>(3)
+        val out = ArrayList<String>(4)
+        val injected = moduleApkPath
+        if (!injected.isNullOrEmpty() && File(injected).isFile) out += injected
+        // /proc/self/maps 里映射到的 h.Hchat 模块文件 → 推导 base.apk
+        try {
+            File("/proc/self/maps").forEachLine { line ->
+                if (!line.contains("/h.Hchat-")) return@forEachLine
+                val p = line.trim().substringAfterLast(' ')
+                val at = p.indexOf("/h.Hchat-")
+                if (at < 0) return@forEachLine
+                val next = p.indexOf('/', at + 1)
+                if (next < 0) return@forEachLine
+                val apk = p.substring(0, next) + "/base.apk"
+                if (File(apk).isFile && !out.contains(apk)) out += apk
+            }
+        } catch (_: Throwable) {
+        }
         try {
             val info = context.packageManager.getPackageInfo(BuildConfig.APPLICATION_ID, 0)
             val src = info.applicationInfo?.sourceDir

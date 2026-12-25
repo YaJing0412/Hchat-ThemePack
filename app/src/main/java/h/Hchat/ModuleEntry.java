@@ -32,6 +32,7 @@ import h.Hchat.dexkit.DexBridgeHolder;
 import h.Hchat.event.EventBus;
 import h.Hchat.ui.UIRegistry;
 import h.Hchat.utils.HLog;
+import h.Hchat.ui.theme.HchatThemeRepository;
 
 import org.luckypray.dexkit.DexKitBridge;
 
@@ -72,6 +73,12 @@ public class ModuleEntry implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         // 1. 包名过滤
         if (!isWeChatPackage(lpparam.packageName)) return;
+        // 记住模块 APK 路径：微信若对模块做了隐藏应用，PackageManager 查不到模块包，
+        // 内置主题资源需从该路径直接读 zip（见 HchatThemeRepository.readBuiltin）。
+        try {
+            HchatThemeRepository.setModuleApkPath(lpparam.modulePath);
+        } catch (Throwable ignored) {
+        }
         if (!Process.is64Bit()) {
             HLog.e(TAG + " 当前版本仅支持 ARM64 微信进程，跳过32位进程: " + lpparam.processName);
             return;
