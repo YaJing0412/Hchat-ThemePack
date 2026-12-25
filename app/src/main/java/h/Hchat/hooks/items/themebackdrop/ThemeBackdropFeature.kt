@@ -148,9 +148,22 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         }.onFailure { Log.i(TAG, "hook onResume failed: ${it.message}") }
         runCatching { themePrefs.registerOnSharedPreferenceChangeListener(prefsListener) }
         Log.i(TAG, "installed")
+        mainHandler.postDelayed(ticker, 1200L)
         mainHandler.postDelayed({ probeTopActivity(0) }, 500L)
         mainHandler.postDelayed({ probeTopActivity(0) }, 1800L)
         mainHandler.postDelayed({ probeTopActivity(0) }, 3500L)
+    }
+
+    /** 周期性自愈：RecyclerView 复用的行、晚绑定的 header 会被微信重置背景，不滚动时也要补回来。 */
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!active) return
+            val act = currentActivity?.get()
+            if (act != null && !act.isFinishing && !act.isDestroyed) {
+                runCatching { applyNow(act) }
+            }
+            mainHandler.postDelayed(this, 900L)
+        }
     }
 
     private fun onResumed(activity: Activity, from: String) {
@@ -321,7 +334,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 barKey = "card:" + Integer.toHexString(barColor) + ":" + cornerPx.toInt(),
                 counts = counts
             )
-            if (isChatActivity(activity)) {
+            if (isChatActivity(activity) || hasChatView(decor, 0)) {
                 processChat(decor, 0, state)
             } else {
                 processPages(decor, 0, state)
@@ -433,6 +446,21 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         listenerDecor = null
     }
 
+    /** 8.0.80 的会话页是 LauncherUI 里的 Fragment（不是独立 Activity），按视图树里的会话控件判断。 */
+    private fun hasChatView(v: View, depth: Int): Boolean {
+        if (depth > 22 || !v.isShown) return false
+        val n = v.javaClass.name
+        if (n.contains("ChattingImageBG") || n.contains("ChattingUILayout") ||
+            n.contains("MMChattingListView") || n.contains("ChattingScrollLayout")
+        ) return true
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                if (hasChatView(v.getChildAt(i) ?: continue, depth + 1)) return true
+            }
+        }
+        return false
+    }
+
     // ── 聊天页：清结构容器底板，露出窗口壁纸 ─────────────────────────────────
 
     private fun processChat(v: View, depth: Int, state: State) {
@@ -527,6 +555,10 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                     applyWallpaperSlice(v, state, counts)
                     // 顶栏子树可能还有底板，继续往下走
                 }
+                isTopThin(v, state) -> {
+                    v.background = null
+                    counts.cleared++
+                }
                 isScrollOrContainer || isList -> {
                     v.background = null
                     counts.cleared++
@@ -535,6 +567,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                     v.background = null
                     counts.cleared++
                 }
+                isLooseRow(v, state) -> styleRow(v, state)
             }
         }
 
@@ -561,6 +594,23 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (v.height <= 0 || v.width <= 0) return
         v.background = BackdropSliceDrawable(state.bitmap, loc[1], state.sw, state.sh, key)
         counts.bars++
+    }
+
+    /** 顶部细白条（状态栏/标题栏里的装饰条、分隔条）：清透明露出父级壁纸切片。 */
+    private fun isTopThin(v: View, state: State): Boolean {
+        if (v.width < state.sw * 0.85f || v.height > state.dp(30f)) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[1] >= 0 && loc[1] <= state.dp(125f)
+    }
+
+    /** 不在列表里、但长得像整行条目的不透明底板（如会话页顶部「已登录 Windows 电脑」header）。 */
+    private fun isLooseRow(v: View, state: State): Boolean {
+        if (v.width < state.sw * 0.82f) return false
+        if (v.height < state.dp(34f) || v.height > state.dp(132f)) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[1] > state.dp(96f)
     }
 
     private fun isListClass(name: String, v: View): Boolean {
