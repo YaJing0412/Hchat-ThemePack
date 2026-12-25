@@ -29,8 +29,14 @@ internal object HchatThemeStore {
     private var prefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private val baselineCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    @Synchronized
     fun ensureInit(context: Context) {
+        // 快速路径：主题读取视图会在每次 prefs 读取时被调用，初始化完成后不要每次都进锁
+        if (appContext != null) return
+        ensureInitLocked(context)
+    }
+
+    @Synchronized
+    private fun ensureInitLocked(context: Context) {
         if (appContext != null) return
         val app = context.applicationContext ?: context
         appContext = app
