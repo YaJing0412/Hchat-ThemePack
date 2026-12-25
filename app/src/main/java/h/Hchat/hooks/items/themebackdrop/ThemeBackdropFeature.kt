@@ -23,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.ImageView
+import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import h.Hchat.hooks.core.BaseFeature
@@ -662,9 +663,9 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         return loc[1] >= 0 && loc[1] <= state.dp(125f)
     }
 
-    /** 顶部整条标题栏底（ActionBarContainer / Toolbar，微信原生是 #EDEDED 不透明底）：清透明露壁纸。 */
+    /** 顶部整条标题栏底（ActionBarContainer / 我页白底 ImageView 等）：清透明露壁纸。 */
     private fun isTopBarStrip(v: View, state: State): Boolean {
-        if (v.width < state.sw * 0.85f || v.height > state.dp(140f)) return false
+        if (v.width < state.sw * 0.85f || v.height > state.dp(260f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         return loc[1] >= 0 && loc[1] <= state.dp(130f)
@@ -679,15 +680,24 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         return loc[1] > state.dp(30f)
     }
 
-    /** 空占位行（没有任何可见有尺寸的子 View）：不套卡片，直接清透明。 */
-    private fun isBlankRow(v: View): Boolean {
-        if (v !is ViewGroup) return true
-        if (v.childCount == 0) return true
-        for (i in 0 until v.childCount) {
-            val c = v.getChildAt(i) ?: continue
-            if (c.visibility == View.VISIBLE && c.width > 0 && c.height > 0) return false
+    /** 空占位行（没有任何可见文字/图片内容）：不套卡片，直接清透明。 */
+    private fun isBlankRow(v: View): Boolean = !hasVisibleContent(v)
+
+    private fun hasVisibleContent(v: View): Boolean {
+        if (v is TextView) {
+            val t = v.text
+            if (!t.isNullOrBlank()) return true
+            if (v.compoundDrawables.any { it != null }) return true
         }
-        return true
+        if (v is ImageView && v.drawable != null) return true
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                val c = v.getChildAt(i) ?: continue
+                if (!c.isShown) continue
+                if (hasVisibleContent(c)) return true
+            }
+        }
+        return false
     }
 
     private fun isListClass(name: String, v: View): Boolean {
