@@ -593,6 +593,11 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                     v.background = null
                     counts.cleared++
                 }
+                isTopBarStrip(v, state) -> {
+                    // 顶部横条（ActionBarContainer / Toolbar 等的 #EDEDED 底）：清透明露壁纸
+                    v.background = null
+                    counts.cleared++
+                }
                 isScrollOrContainer || isList -> {
                     v.background = null
                     counts.cleared++
@@ -636,6 +641,14 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         return loc[1] >= 0 && loc[1] <= state.dp(125f)
+    }
+
+    /** 顶部整条标题栏底（ActionBarContainer / Toolbar，微信原生是 #EDEDED 不透明底）：清透明露壁纸。 */
+    private fun isTopBarStrip(v: View, state: State): Boolean {
+        if (v.width < state.sw * 0.85f || v.height > state.dp(140f)) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[1] >= 0 && loc[1] <= state.dp(130f)
     }
 
     /** 不在列表里、但长得像整行条目的不透明底板（如会话页顶部「已登录 Windows 电脑」header）。 */
