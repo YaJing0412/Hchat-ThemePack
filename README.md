@@ -1,78 +1,58 @@
-# Hchat-ThemePack（Hchat 主题包版）
+# Yu-Theme
 
-> **来源**：本仓库基于 [`zifeiyu9921/Hchat-alt-entry`](https://github.com/zifeiyu9921/Hchat-alt-entry) 的 `alt-entry` 分支（基线 commit `43901a4a657d`）复制并定制，**新增主题包（hctheme）机制**。
-> 主题包使用/实现说明见 [`docs/theme/hctheme-usage.md`](docs/theme/hctheme-usage.md)，设计文档见 [`docs/theme/hctheme-design.md`](docs/theme/hctheme-design.md)。
+微信界面主题美化（LSPosed / Xposed 模块）。**只做主题**，美化能力的实现思路借鉴两个上游：`zifeiyu9921/Hchat-alt-entry` 与 `Hchat-dev/Hchat-alt-entry`。
 
-Hchat 是面向已解锁 Android 设备、LSPosed 和微信的功能扩展模块。本仓库是 `alt-entry` 频道的公开源码快照，并在其之上加入主题包（hctheme）机制：主题只是一份 `.hctheme.json` 参数文件，换风格不必改代码重新发版。
+主题包驱动全部美化功能：气泡、聊天背景、输入栏 / 顶栏玻璃、快捷工具栏、底栏图标等。换风格只换主题包，不改代码。
 
-## 给新贡献者
+## 主题包（`.hctheme.zip`）
 
-不熟悉 Android、Hook 或 GitHub 也可以从这份教程开始：
-
-**[AI Coding 完整教程：Termux + Codex + DexClub MCP + Hchat](docs/AI_CODING_TUTORIAL.md)**
-
-贡献流程、PR 规范和安全要求已合并到 **[AI Coding 完整教程](docs/AI_CODING_TUTORIAL.md)**。
-
-## 目录速览
-
-```text
-app/src/main/java/h/Hchat/
-├── hooks/api/       可复用的微信 API
-├── hooks/items/     各个独立功能
-├── hooks/core/      功能注册、Hook 注册和调度
-├── dexkit/          DexKit 定位与缓存
-├── event/           模块内部事件
-├── ui/              设置页面和 Miuix UI
-└── utils/           反射、日志和通用工具
-
-app/src/main/java/bsh/       BeanShell 脚本引擎
-app/src/main/jniLibs/        ARM 32/64 位 native 库
-app/libs/                    项目需要的本地 AAR
-docs/                        功能、API、Agent 和开发文档
-skills/                      Codex skill 源码
-.github/workflows/           GitHub Actions 构建流程
-server/plugin-market/        在线插件市场后端
+```
+visionglass.hctheme.zip
+├── theme.json          # 格式、tokens / components / legacy / assets
+└── assets/             # 图片资源（气泡、背景、底栏图标）
 ```
 
-## 快速开始
+- `theme.json`：`format=HchatTheme`、`schemaVersion=1`。`tokens` 是设计令牌，`components` 按组件覆盖，
+  `legacy` 直接写各美化功能的旧配置键（含 `enable` 开关），`assets` 声明资源键 → zip 内相对路径。
+- `assets` 三类键：
+  - `chatBackground`：聊天背景图
+  - `bubbles`：14 个气泡槽位（`left_light` / `right_light` / `left_dark` / `right_dark` /
+    `red_packet_*` / `transfer_*` / `system_light` / `system_dark`），PNG，支持九宫格（Android NPTC 或
+    raw 1px 标记边）
+  - `bottomBarIcons`：`wechat` / `contacts` / `discover` / `me`
+- `legacy` 文本值写 `"@asset:<assetKey>"` 会把资源解压后的绝对路径喂给旧配置（底栏图标路径就是这样注入的）。
+- 资源解压到 `Hchat/theme_assets/<id>/`；旧版 `.hctheme.json` 仍能导入。
+- 导入入口：微信 → 设置 → Hchat → 实用功能 → 美化 → 主题 → 主题包。
 
-```sh
-git clone --single-branch \
-  https://github.com/YaJing0412/Hchat-ThemePack.git
-cd Hchat-ThemePack
-git status --short --branch
+## 内置主题：VisionGlass
+
+取自 Figma 社区稿《WeChat UI - Apple Vision Pro》：灰调磨砂背景、白色半透明玻璃层、绿色气泡（`#19B94D`）。
+
+- 源码与素材生成脚本：`design/visionglass/`（`theme.json` + `build_visionglass.py`）
+- 产物：`app/src/main/assets/themes/visionglass.hctheme.zip`
+
+改主题：
+
+```bash
+python design/visionglass/build_visionglass.py
 ```
 
-开始改代码前先阅读：
+## 代码地图
 
-1. `AGENTS.md`
-2. `docs/AI_CODING_TUTORIAL.md`
-3. `docs/FEATURE_FRAMEWORK.md`
-4. `docs/WECHAT_APIS.md` 或 `docs/SCRIPT_PLUGIN_API.md`
+| 路径 | 作用 |
+|---|---|
+| `app/src/main/java/h/Hchat/ui/theme/` | 主题包解析、仓库（json / zip）、资产解压、prefs 覆盖层 |
+| `app/src/main/java/h/Hchat/hooks/items/messagebubble/` | 气泡（含主题气泡图优先） |
+| `app/src/main/java/h/Hchat/hooks/items/chatbackground/` | 主题聊天背景（新 hook） |
+| `app/src/main/java/h/Hchat/hooks/items/custombottombar/` | 底栏图标 |
+| `app/src/main/java/h/Hchat/hooks/items/floatingchatfooter/` 等 | 玻璃输入栏 / 顶栏 / 工具栏 / 卡片 |
 
 ## 构建
 
-仓库当前使用 Gradle Wrapper 9.5.1、Android Gradle Plugin 9.1.0、JDK 17 编译源码，GitHub Actions 使用 JDK 21；当前 `compileSdk` 和 `targetSdk` 是 37，`minSdk` 是 27。
+本机无 JDK / Android SDK，走 GitHub Actions：`.github/workflows/hctheme-build.yml`（push main 或手动触发），
+产物为 debug 自签 APK，与官方版签名冲突，测试机需先卸载官方版。
 
-正式 Release 默认开启 R8 和资源压缩。新贡献者没有项目签名证书时，应先做编译检查或使用自己的测试签名；更换证书生成的 APK 不能保证覆盖安装维护者发布的版本。
+## 来源与许可
 
-构建命令、无 R8 测试、签名和 GitHub Actions 说明全部写在 [AI Coding 完整教程](docs/AI_CODING_TUTORIAL.md) 中。
-
-## 脚本插件
-
-脚本插件运行在微信的 `Hchat/脚本插件/` 目录中。完整公开接口见：
-
-- `docs/SCRIPT_PLUGIN_API.md`
-- `app/src/main/assets/script_plugin_agent_guide.md`
-
-脚本插件默认不要自动启用；需要 Hook 微信混淆类时，必须先获得当前版本的逆向证据。
-
-## 安全提醒
-
-本项目会加载 Xposed Hook、脚本和部分 native 代码。只安装可信 APK、脚本和 `.so`；不要把微信聊天数据库、账号凭据、服务器密码、签名证书或 API key 发给 AI、贴到 Issue 或提交到 Git。
-
-## 来源与致谢
-
-- 本仓库基于 [`zifeiyu9921/Hchat-alt-entry`](https://github.com/zifeiyu9921/Hchat-alt-entry) 的 `alt-entry` 分支（基线 commit `43901a4a657d327c0a49c8a1831ebde7088d023a`）复制并定制；初始提交完整保留了原仓库的源码、`app/libs` 本地 AAR、`jniLibs`、`docs/`、`skills/`、`server/`、`LICENSE` 与原有署名。
-- 原项目作者与贡献者、许可证信息见原仓库与 `LICENSE`（MIT，Copyright (c) 2026 Hchat contributors）。
-- 本仓库新增内容：`app/src/main/java/h/Hchat/ui/theme/`（主题包机制）、`.../ui/miuix/HchatThemePackPage.kt`（主题设置页）、`app/src/main/assets/themes/`（Cover-Light / Cover-Dark 内置主题）、`.github/workflows/hctheme-build.yml`（调试构建）、`docs/theme/`（设计、使用说明、示例与 Schema）。
+- 复制自 [`zifeiyu9921/Hchat-alt-entry`](https://github.com/zifeiyu9921/Hchat-alt-entry) `alt-entry` 分支基线 `43901a4a657d`，保留原仓库源码、AAR、native 库与署名（MIT，Copyright (c) 2026 Hchat contributors）。
+- 本仓库新增：主题包机制（`ui/theme/`）、主题设置页、聊天背景 hook、`design/visionglass/`、内置 VisionGlass 主题包、调试构建 workflow。

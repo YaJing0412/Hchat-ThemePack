@@ -67,7 +67,7 @@ internal fun HchatThemePackMiuixPage(
                     InsetDivider()
                     InfoRow(label = "深色模式", value = darkTheme.displayName)
                     InsetDivider()
-                    InfoRow(label = "生效范围", value = "气泡 / 底栏 / 顶栏 / 工具栏 / 列表卡 / 菜单")
+                    InfoRow(label = "生效范围", value = "气泡 / 聊天背景 / 输入栏 / 顶栏 / 工具栏 / 底栏图标")
                     InsetDivider()
                     ActionRow(
                         title = "恢复内置默认",
@@ -133,7 +133,7 @@ internal fun HchatThemePackMiuixPage(
                 SettingsCard {
                     ActionRow(
                         title = "从文件导入主题包",
-                        summary = "选择 .hctheme.json 文件，校验通过后保存到 Hchat/themes"
+                        summary = "选择 .hctheme.zip / .hctheme.json 文件，校验通过后保存到 Hchat/themes"
                     ) {
                         if (activity == null) {
                             Toast.makeText(context, "当前页面无法打开文件管理器", Toast.LENGTH_SHORT).show()

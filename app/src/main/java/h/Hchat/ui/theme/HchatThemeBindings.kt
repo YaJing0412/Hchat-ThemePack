@@ -21,6 +21,7 @@ internal object HchatThemeBindings {
     const val PREFS_HOME_MENU = "Hchat_home_top_menu_config"
     const val PREFS_BOTTOM_BAR = "Hchat_custom_bottom_bar_config"
     const val PREFS_CHAT_TIME = "Hchat_chat_time_style_config"
+    const val PREFS_NATIVE_BOTTOM_BAR = "Hchat_native_bottom_bar_config"
 
     // 组件 id（与 HchatTokenRegistry.componentIds 一致）
     private const val C_BUBBLE = "widget.messageBubble"
@@ -151,7 +152,8 @@ internal object HchatThemeBindings {
         PREFS_HOME_LIST,
         PREFS_HOME_MENU,
         PREFS_BOTTOM_BAR,
-        PREFS_CHAT_TIME
+        PREFS_CHAT_TIME,
+        PREFS_NATIVE_BOTTOM_BAR
     )
 
     fun isManaged(prefsName: String): Boolean =

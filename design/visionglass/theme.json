@@ -1,0 +1,174 @@
+{
+  "format": "HchatTheme",
+  "schemaVersion": 1,
+  "id": "visionglass",
+  "name": "VisionGlass",
+  "version": "1.0.0",
+  "appearance": "light",
+  "author": "Yu-Theme",
+  "description": "visionOS 玻璃拟态：灰调磨砂背景 + 白色半透明层 + 绿色气泡。取自 Figma《WeChat UI - Apple Vision Pro》。",
+  "tokens": {
+    "accent": "#FF19B94D",
+    "onAccent": "#FFFFFFFF",
+    "textPrimary": "#FFFFFFFF",
+    "textSecondary": "#B3FFFFFF",
+    "textTertiary": "#80FFFFFF",
+    "bubbleIn": "#1AFFFFFF",
+    "bubbleOut": "#FF19B94D",
+    "bubbleInText": "#FFFFFFFF",
+    "bubbleOutText": "#FFFFFFFF",
+    "divider": "#33FFFFFF",
+    "glassTint": "#FFFFFFFF",
+    "glassRim": "#FFFFFFFF",
+    "glassEnabled": true,
+    "glassAlpha": 26,
+    "blurLevel": 24,
+    "refractionLevel": 16,
+    "dispersion": false,
+    "glassHighlight": 90,
+    "glassShadow": 70,
+    "radiusBubble": 12,
+    "radiusControl": 28,
+    "radiusCard": 28,
+    "radiusInput": 20,
+    "radiusMenu": 24,
+    "bubblePaddingV": 8,
+    "bubbleGap": 6
+  },
+  "components": {
+    "widget.messageBubble": {
+      "radiusBubble": 12,
+      "bubblePaddingV": 8,
+      "blurLevel": 12,
+      "glassAlpha": 12,
+      "refractionLevel": 0,
+      "dispersion": false,
+      "bubbleInText": "#FFFFFFFF",
+      "bubbleOutText": "#FFFFFFFF"
+    },
+    "widget.floatingFooter": {
+      "glassEnabled": true,
+      "blurLevel": 24,
+      "glassAlpha": 30,
+      "refractionLevel": 16,
+      "dispersion": false,
+      "radiusControl": 28
+    },
+    "widget.floatingTopBar": {
+      "glassEnabled": true,
+      "blurLevel": 24,
+      "glassAlpha": 28,
+      "refractionLevel": 16,
+      "dispersion": false,
+      "radiusControl": 28
+    },
+    "widget.quickToolbar": {
+      "glassEnabled": true,
+      "blurLevel": 20,
+      "glassAlpha": 30,
+      "refractionLevel": 12,
+      "dispersion": false,
+      "radiusControl": 24
+    },
+    "widget.contextMenu": {
+      "radiusMenu": 24,
+      "blurLevel": 24,
+      "refractionLevel": 14,
+      "dispersion": false,
+      "glassAlpha": 30,
+      "textPrimary": "#FFFFFFFF"
+    }
+  },
+  "legacy": {
+    "Hchat_message_bubble_config": {
+      "message_bubble_enable": true,
+      "message_bubble_separate_dark_mode": false,
+      "message_bubble_liquid_enable": false,
+      "message_bubble_liquid_corner_radius": 12,
+      "message_bubble_liquid_bg_alpha": 12,
+      "message_bubble_liquid_text_color": "#FFFFFFFF",
+      "message_bubble_liquid_vertical_gap": 4,
+      "message_bubble_liquid_vertical_padding": 8
+    },
+    "Hchat_message_text_color_config": {
+      "message_text_color_enable": true,
+      "message_text_color_left_light": "#FFFFFFFF",
+      "message_text_color_right_light": "#FFFFFFFF",
+      "message_text_color_left_dark": "#FFFFFFFF",
+      "message_text_color_right_dark": "#FFFFFFFF"
+    },
+    "Hchat_floating_chat_footer_config": {
+      "enable": true,
+      "unified_bar": true,
+      "glass_enabled": true,
+      "blur_radius": 24,
+      "glass_alpha": 30,
+      "refraction": 16,
+      "dispersion": false,
+      "corner_radius": 28,
+      "menu_glass_enable": true,
+      "menu_liquid_glass": true,
+      "menu_corner_radius": 24,
+      "menu_blur_radius": 24,
+      "menu_bg_alpha": 30,
+      "menu_text_color": "#FFFFFFFF"
+    },
+    "Hchat_floating_chat_topbar_config": {
+      "enable": true,
+      "separated_pills": true,
+      "extend_status_bar": true,
+      "glass_enabled": true,
+      "blur_radius": 24,
+      "glass_alpha": 28,
+      "refraction": 16,
+      "dispersion": false,
+      "corner_radius": 28
+    },
+    "Hchat_quick_toolbar_config": {
+      "enable": true,
+      "glass_enabled": true,
+      "blur_radius": 20,
+      "glass_alpha": 30,
+      "refraction": 12,
+      "dispersion": false,
+      "corner_radius": 24,
+      "icon_size": 18,
+      "bar_height": 36,
+      "show_labels": true
+    },
+    "Hchat_native_bottom_bar_config": {
+      "enable": true,
+      "modify_icons": true,
+      "modify_titles": false,
+      "icon_wechat": "@asset:bottomBarIcon.wechat",
+      "icon_contacts": "@asset:bottomBarIcon.contacts",
+      "icon_discover": "@asset:bottomBarIcon.discover",
+      "icon_me": "@asset:bottomBarIcon.me"
+    }
+  },
+  "assets": {
+    "chatBackground": "backgrounds/chat_bg.jpg",
+    "bubbles": {
+      "left_light": "bubbles/left_light.png",
+      "right_light": "bubbles/right_light.png",
+      "left_dark": "bubbles/left_dark.png",
+      "right_dark": "bubbles/right_dark.png",
+      "red_packet_left_light": "bubbles/red_packet_left_light.png",
+      "red_packet_right_light": "bubbles/red_packet_right_light.png",
+      "red_packet_left_dark": "bubbles/red_packet_left_dark.png",
+      "red_packet_right_dark": "bubbles/red_packet_right_dark.png",
+      "transfer_left_light": "bubbles/transfer_left_light.png",
+      "transfer_right_light": "bubbles/transfer_right_light.png",
+      "transfer_left_dark": "bubbles/transfer_left_dark.png",
+      "transfer_right_dark": "bubbles/transfer_right_dark.png",
+      "system_light": "bubbles/system_light.png",
+      "system_dark": "bubbles/system_dark.png"
+    },
+    "bottomBarIcons": {
+      "wechat": "icons/tab_wechat.png",
+      "contacts": "icons/tab_contacts.png",
+      "discover": "icons/tab_discover.png",
+      "me": "icons/tab_me.png"
+    }
+  }
+}

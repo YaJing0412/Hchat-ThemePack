@@ -21,8 +21,19 @@ internal object HchatThemeParser {
     private val TOP_LEVEL_KEYS = setOf(
         "format", "schemaVersion", "id", "name", "version", "appearance",
         "extends", "author", "description", "tags", "reference",
-        "pendingCalibration", "requires", "tokens", "components", "scenes", "variants", "legacy"
+        "pendingCalibration", "requires", "tokens", "components", "scenes", "variants", "legacy", "assets"
     )
+
+    private val BUBBLE_ASSET_KEYS = setOf(
+        "left_light", "right_light", "left_dark", "right_dark",
+        "red_packet_left_light", "red_packet_right_light", "red_packet_left_dark", "red_packet_right_dark",
+        "transfer_left_light", "transfer_right_light", "transfer_left_dark", "transfer_right_dark",
+        "system_light", "system_dark"
+    )
+
+    private val BOTTOM_BAR_ICON_KEYS = setOf("wechat", "contacts", "discover", "me")
+
+    private val ASSET_PATH_PATTERN = Regex("^[A-Za-z0-9_\\-]+(/[A-Za-z0-9_.\\-]+)*\\.[A-Za-z0-9]+$")
 
     private class Context {
         val fatal = ArrayList<String>()
@@ -256,6 +267,32 @@ internal object HchatThemeParser {
             ctx.fatal += "legacy 需为对象"
         }
 
+        val assets = LinkedHashMap<String, String>()
+        val assetsObj = root.optJSONObject("assets")
+        if (assetsObj != null) {
+            val assetKeys = assetsObj.keys()
+            while (assetKeys.hasNext()) {
+                val key = assetKeys.next()
+                when (key) {
+                    "chatBackground" -> {
+                        val path = assetsObj.optString(key, "").trim()
+                        if (path.isEmpty()) {
+                            ctx.fatal += "assets.chatBackground 不能为空"
+                        } else if (!ASSET_PATH_PATTERN.matches(path)) {
+                            ctx.fatal += "assets.chatBackground 路径非法：$path"
+                        } else {
+                            assets["chatBackground"] = path
+                        }
+                    }
+                    "bubbles" -> parseAssetGroup(assetsObj.optJSONObject(key), "assets.bubbles", "bubble.", BUBBLE_ASSET_KEYS, assets, ctx)
+                    "bottomBarIcons" -> parseAssetGroup(assetsObj.optJSONObject(key), "assets.bottomBarIcons", "bottomBarIcon.", BOTTOM_BAR_ICON_KEYS, assets, ctx)
+                    else -> ctx.warnings += "assets：未知分类「$key」已忽略"
+                }
+            }
+        } else if (root.has("assets")) {
+            ctx.fatal += "assets 需为对象"
+        }
+
         val pendingCalibration = ArrayList<String>()
         val pendingArray = root.optJSONArray("pendingCalibration")
         if (pendingArray != null) {
@@ -278,9 +315,38 @@ internal object HchatThemeParser {
             scenes = scenes,
             variants = variants,
             pendingCalibration = pendingCalibration,
-            legacy = legacy
+            legacy = legacy,
+            assets = assets
         )
         return result(pack, ctx)
+    }
+
+    private fun parseAssetGroup(
+        obj: JSONObject?,
+        where: String,
+        keyPrefix: String,
+        allowed: Set<String>,
+        out: MutableMap<String, String>,
+        ctx: Context
+    ) {
+        if (obj == null) {
+            ctx.fatal += "$where 需为对象"
+            return
+        }
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            if (name !in allowed) {
+                ctx.warnings += "$where：未知项「$name」已忽略"
+                continue
+            }
+            val path = obj.optString(name, "").trim()
+            if (path.isEmpty() || !ASSET_PATH_PATTERN.matches(path)) {
+                ctx.fatal += "$where.$name 路径非法：$path"
+                continue
+            }
+            out[keyPrefix + name] = path
+        }
     }
 
     private fun parseTokenMap(

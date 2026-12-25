@@ -5,7 +5,8 @@ internal data class HchatThemeLayer(
     val components: Map<String, Map<String, HchatTokenValue>>,
     val scenes: Map<String, HchatSceneOverlay>,
     val variantTokens: Map<String, HchatTokenValue>,
-    val legacy: Map<String, Map<String, HchatLegacyValue>> = emptyMap()
+    val legacy: Map<String, Map<String, HchatLegacyValue>> = emptyMap(),
+    val assets: Map<String, String> = emptyMap()
 )
 
 /**
@@ -53,6 +54,15 @@ internal class HchatTheme(
         for (layer in layers) {
             val value = layer.legacy[prefsName]?.get(key)
             if (value != null) return value
+        }
+        return null
+    }
+
+    /** 资源键（如 `bubble.left_light`、`chatBackground`、`bottomBarIcon.wechat`）对应的包内相对路径。 */
+    fun asset(assetKey: String): String? {
+        for (layer in layers) {
+            val value = layer.assets[assetKey]
+            if (!value.isNullOrBlank()) return value
         }
         return null
     }
@@ -137,7 +147,8 @@ internal object HchatThemeResolver {
             components = pack.components,
             scenes = pack.scenes,
             variantTokens = variant,
-            legacy = pack.legacy
+            legacy = pack.legacy,
+            assets = pack.assets
         )
     }
 }

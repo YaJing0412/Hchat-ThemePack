@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object MessageBubbleStore {
     private data class CacheEntry(
+        val path: String,
         val modified: Long,
         val size: Long,
         val asset: BubbleAsset
@@ -41,7 +42,7 @@ object MessageBubbleStore {
 
     @JvmStatic
     fun hasAsset(context: Context, slot: MessageBubbleSlot): Boolean {
-        val file = assetFile(context, slot)
+        val file = resolveFile(context, slot)
         return file.isFile && file.length() > 0L
     }
 
@@ -100,7 +101,7 @@ object MessageBubbleStore {
                 if (target.exists() && !target.delete()) error("旧气泡文件删除失败")
                 if (!temporary.renameTo(target)) error("气泡文件替换失败")
             }
-            cache[slot] = CacheEntry(target.lastModified(), target.length(), decoded)
+            cache[slot] = CacheEntry(target.absolutePath, target.lastModified(), target.length(), decoded)
             true
         }.getOrElse {
             temporary.delete()
@@ -119,19 +120,33 @@ object MessageBubbleStore {
 
     @Synchronized
     private fun loadAsset(context: Context, slot: MessageBubbleSlot): BubbleAsset? {
-        val file = assetFile(context, slot)
+        val file = resolveFile(context, slot)
         if (!file.isFile || file.length() <= 0L) {
             cache.remove(slot)
             return null
         }
         cache[slot]?.takeIf {
-            it.modified == file.lastModified() &&
+            it.path == file.absolutePath &&
+                it.modified == file.lastModified() &&
                 it.size == file.length() &&
                 !it.asset.bitmap.isRecycled
         }?.let { return it.asset }
         val decoded = decodeAsset(file) ?: return null
-        cache[slot] = CacheEntry(file.lastModified(), file.length(), decoded)
+        cache[slot] = CacheEntry(file.absolutePath, file.lastModified(), file.length(), decoded)
         return decoded
+    }
+
+    /** 当前主题包给该槽位配了气泡图就用主题的，否则用用户本地文件。 */
+    private fun resolveFile(context: Context, slot: MessageBubbleSlot): File {
+        val theme = h.Hchat.ui.theme.HchatThemeStore.current(context, slot.darkMode)
+        if (theme.packId != null) {
+            val relative = theme.asset("bubble." + slot.name.lowercase())
+            if (!relative.isNullOrBlank()) {
+                val themed = h.Hchat.ui.theme.HchatThemeAssets.resolve(context, theme.packId, relative)
+                if (themed != null) return themed
+            }
+        }
+        return assetFile(context, slot)
     }
 
     private fun decodeAsset(file: File): BubbleAsset? {

@@ -52,7 +52,18 @@ internal class HchatThemeOverlayPrefs(
         }
         if (candidate == null) return null
         if (isOverridden(key)) return null
-        return candidate
+        return resolveReference(theme, candidate)
+    }
+
+    /** legacy 文本里的 `@asset:<assetKey>` 解析成已解压资源的绝对路径；资源缺失时放弃覆盖，回落旧配置。 */
+    private fun resolveReference(theme: HchatTheme, value: HchatLegacyValue): HchatLegacyValue? {
+        if (value !is HchatLegacyValue.Text) return value
+        val raw = value.value
+        if (!raw.startsWith(ASSET_REF_PREFIX)) return value
+        val assetKey = raw.removePrefix(ASSET_REF_PREFIX).trim()
+        val relative = theme.asset(assetKey) ?: return null
+        val file = HchatThemeAssets.resolve(context, theme.packId, relative) ?: return null
+        return HchatLegacyValue.Text(file.absolutePath)
     }
 
     /** 旧配置里这一键当前落盘的原始文本；不存在时为空串。 */
@@ -80,6 +91,11 @@ internal class HchatThemeOverlayPrefs(
     override fun getAll(): MutableMap<String, *> {
         val out = HashMap<String, Any?>(base.all)
         for (key in HchatThemeBindings.bindingKeys(prefsName)) {
+            val value = effectiveValue(key) ?: continue
+            out[key] = toAny(value)
+        }
+        for (key in base.all.keys) {
+            if (out[key] != null && out[key] != base.all[key]) continue
             val value = effectiveValue(key) ?: continue
             out[key] = toAny(value)
         }
@@ -140,5 +156,9 @@ internal class HchatThemeOverlayPrefs(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
     ) {
         base.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    private companion object {
+        const val ASSET_REF_PREFIX = "@asset:"
     }
 }
