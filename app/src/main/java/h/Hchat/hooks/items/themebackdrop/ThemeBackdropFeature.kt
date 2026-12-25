@@ -710,9 +710,9 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             val c = v.getChildAt(i) ?: continue
             if (!c.isShown) continue
             val d = c.background
-            if (d != null && d !is GlassCardDrawable && d !is BackdropDrawable && isOpaqueSolid(c)) {
+            if (d != null && d !is GlassCardDrawable && d !is BackdropDrawable && d !is BackdropSliceDrawable) {
                 val wide = pw > 0 && c.width * 10 >= pw * 6
-                val tall = ph > 0 && (c.height * 10 >= ph * 6 || c.height >= state.dp(20f))
+                val tall = ph > 0 && c.height * 10 >= ph * 45
                 if (wide && tall) {
                     c.background = null
                     state.counts.cleared++
@@ -900,10 +900,12 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             v.getLocationOnScreen(loc)
             if (px in loc[0]..(loc[0] + v.width) && py in loc[1]..(loc[1] + v.height)) {
                 val bg = v.background
-                if (bg != null && v.height <= 900 && v.width <= state.sw + 10) {
+                val fg = v.foreground
+                if ((bg != null || v.height <= 320) && v.height <= 900 && v.width <= state.sw + 10) {
                     out += v.javaClass.name.substringAfterLast('.') + "[" + v.width + "x" + v.height + "@" + loc[1] + " " +
-                        bg.javaClass.simpleName +
+                        (bg?.javaClass?.simpleName ?: "nobg") +
                         (if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else "") +
+                        (if (fg != null) " fg=" + fg.javaClass.simpleName else "") +
                         " p=" + parentName + "]"
                 }
             }
