@@ -347,7 +347,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             if (activity.javaClass.name == "com.tencent.mm.ui.LauncherUI" && nowMs - lastHitDump > 4000L) {
                 lastHitDump = nowMs
                 runCatching { dumpHits(decor, 540, 135, "strip", state) }
-                runCatching { dumpHits(decor, 540, 350, "header", state) }
+                runCatching { dumpTopRegion(decor, state) }
             }
             val sig = activity.javaClass.simpleName + "|clear=" + counts.cleared + "|cards=" + counts.cards + "|bars=" + counts.bars
             if (sig != lastLogSig) {
@@ -920,6 +920,34 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         }
         walk(root, 0, "-")
         Log.i(TAG, "hits@$label: " + out.takeLast(10).reversed().joinToString(" | "))
+    }
+
+    /** 诊断：列出顶部区域（y 0..160dp 内、宽 ≥ 半屏）的所有可见 View，含背景/前景/可见性/透明度。 */
+    private fun dumpTopRegion(root: View, state: State) {
+        val out = ArrayList<String>()
+        fun walk(v: View, d: Int) {
+            if (d > 26 || out.size > 44) return
+            if (!v.isShown) return
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val bottom = loc[1] + v.height
+            if (loc[1] <= state.dp(160f) && bottom >= state.dp(40f) &&
+                v.width >= state.sw * 0.5f && v.width <= state.sw + 10
+            ) {
+                val bg = v.background
+                val fg = v.foreground
+                val extra = if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else ""
+                out += v.javaClass.name.substringAfterLast('.') + "[" + v.width + "x" + v.height +
+                    "@" + loc[1] + " w=" + loc[0] + " " + (bg?.javaClass?.simpleName ?: "nobg") + extra +
+                    (if (fg != null) " fg=" + fg.javaClass.simpleName else "") +
+                    " vis=" + v.visibility + " a=" + v.alpha + "]"
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1)
+            }
+        }
+        walk(root, 0)
+        Log.i(TAG, "topRegion: " + out.joinToString(" | "))
     }
 
     /** 临时诊断：列出顶/底区域所有全宽 View 的类名、背景与位置。 */
