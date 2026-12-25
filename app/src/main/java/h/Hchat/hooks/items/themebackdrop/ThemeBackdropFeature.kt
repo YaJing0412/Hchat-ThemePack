@@ -894,20 +894,25 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     private fun dumpHits(root: View, px: Int, py: Int, label: String, state: State) {
         val out = ArrayList<String>()
-        fun walk(v: View, d: Int) {
-            if (d > 26 || out.size > 10 || !v.isShown) return
+        fun walk(v: View, d: Int, parentName: String) {
+            if (d > 28 || !v.isShown) return
             val loc = IntArray(2)
             v.getLocationOnScreen(loc)
             if (px in loc[0]..(loc[0] + v.width) && py in loc[1]..(loc[1] + v.height)) {
                 val bg = v.background
-                out += v.javaClass.name.substringAfterLast('.') + "[" + v.width + "x" + v.height + "@" + loc[1] + " " +
-                    (bg?.javaClass?.simpleName ?: "null") +
-                    (if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else "") + "]"
+                if (bg != null && v.height <= 900 && v.width <= state.sw + 10) {
+                    out += v.javaClass.name.substringAfterLast('.') + "[" + v.width + "x" + v.height + "@" + loc[1] + " " +
+                        bg.javaClass.simpleName +
+                        (if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else "") +
+                        " p=" + parentName + "]"
+                }
             }
-            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1)
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1, v.javaClass.simpleName)
+            }
         }
-        walk(root, 0)
-        Log.i(TAG, "hits@$label: " + out.joinToString(" < "))
+        walk(root, 0, "-")
+        Log.i(TAG, "hits@$label: " + out.takeLast(10).reversed().joinToString(" | "))
     }
 
     /** 临时诊断：列出顶/底区域所有全宽 View 的类名、背景与位置。 */
