@@ -23,6 +23,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.ImageView
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
 import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.FeatureContext
 import h.Hchat.preferences.HchatStorage
@@ -91,17 +93,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         override fun onActivityStarted(activity: Activity) = Unit
 
         override fun onActivityResumed(activity: Activity) {
-            if (!active) return
-            if (!isSupportedActivity(activity)) {
-                Log.i(TAG, "skip activity=${activity.javaClass.name}")
-                return
-            }
-            currentActivity = WeakReference(activity)
-            Log.i(TAG, "resume ${activity.javaClass.name}")
-            postApply(activity, 80L)
-            postApply(activity, 300L)
-            postApply(activity, 800L)
-            postApply(activity, 1600L)
+            onResumed(activity, "resume")
         }
 
         override fun onActivityPaused(activity: Activity) = Unit
@@ -142,8 +134,67 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             return
         }
         application.registerActivityLifecycleCallbacks(callbacks)
+        // 冷启动时模块挂载可能晚于 LauncherUI.onResume，只靠生命周期回调会收不到首次 resume（v8 实测），
+        // 这里同时直接 hook Activity.onResume，并在安装后主动探测当前前台 Activity。
+        runCatching {
+            XposedBridge.hookAllMethods(Activity::class.java, "onResume", object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val act = param.thisObject as? Activity ?: return
+                    onResumed(act, "hook")
+                }
+            })
+        }.onFailure { Log.i(TAG, "hook onResume failed: ${it.message}") }
         runCatching { themePrefs.registerOnSharedPreferenceChangeListener(prefsListener) }
         Log.i(TAG, "installed")
+        mainHandler.postDelayed({ probeTopActivity(0) }, 500L)
+        mainHandler.postDelayed({ probeTopActivity(0) }, 1800L)
+        mainHandler.postDelayed({ probeTopActivity(0) }, 3500L)
+    }
+
+    private fun onResumed(activity: Activity, from: String) {
+        if (!active) return
+        if (!isSupportedActivity(activity)) {
+            Log.i(TAG, "skip activity=${activity.javaClass.name}")
+            return
+        }
+        currentActivity = WeakReference(activity)
+        Log.i(TAG, "$from ${activity.javaClass.name}")
+        postApply(activity, 80L)
+        postApply(activity, 300L)
+        postApply(activity, 800L)
+        postApply(activity, 1600L)
+    }
+
+    /** 反射 ActivityThread.mActivities 找到当前未销毁的 Activity（模块晚挂载时兜底）。 */
+    private fun probeTopActivity(attempt: Int) {
+        if (!active || attempt > 6) return
+        try {
+            val at = Class.forName("android.app.ActivityThread")
+            val thread = at.getMethod("currentActivityThread").invoke(null) ?: return
+            val f = at.getDeclaredField("mActivities")
+            f.isAccessible = true
+            val map = f.get(thread) as? Map<*, *> ?: return
+            var picked: Activity? = null
+            for (record in map.values) {
+                if (record == null) continue
+                val rf = record.javaClass.getDeclaredField("activity")
+                rf.isAccessible = true
+                val act = rf.get(record) as? Activity ?: continue
+                if (act.isFinishing || act.isDestroyed) continue
+                if (!isSupportedActivity(act)) continue
+                picked = act
+                break
+            }
+            if (picked != null) {
+                currentActivity = WeakReference(picked)
+                Log.i(TAG, "probe ${picked.javaClass.name}")
+                postApply(picked, 60L)
+            } else {
+                mainHandler.postDelayed({ probeTopActivity(attempt + 1) }, 500L)
+            }
+        } catch (t: Throwable) {
+            Log.i(TAG, "probe failed: ${t.message}")
+        }
     }
 
     fun destroy() {
