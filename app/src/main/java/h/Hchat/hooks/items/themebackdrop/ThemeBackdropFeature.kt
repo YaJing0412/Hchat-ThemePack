@@ -518,7 +518,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     // ── 其它页面：清底板 + 列表卡片 + 顶/底栏玻璃 ─────────────────────────────
 
-    private fun processPages(v: View, depth: Int, state: State) {
+    private fun processPages(v: View, depth: Int, state: State, inTopBar: Boolean = false) {
         if (depth > 24 || state.budget <= 0) return
         state.budget--
         if (!v.isShown) return
@@ -538,7 +538,16 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             name.contains("RecyclerView") || name.contains("ViewPager") ||
             name.endsWith("ListView") || name.contains("PullDownListView")
         val bottomBar = isBottomBar(v, name, state)
-        val topBar = !bottomBar && isTopBarLike(v, name, state)
+        val topBar = !bottomBar && !inTopBar && isTopBarLike(v, name, state)
+
+        // 顶栏：与底栏同一套磨砂玻璃条（参考稿的玻璃顶栏）。不碰 margin/elevation（避免样式残留到其它页面）。
+        if (topBar) {
+            if (bg !is GlassCardDrawable || bg.styleKey != state.barKey) {
+                v.background = GlassCardDrawable(state.barColor, state.cornerPx)
+                counts.bars++
+            }
+            clearOpaqueDescendants(v, 0, state)
+        }
 
         // 顶部细条（分隔线/装饰条）：不看背景类型，凡是顶部全宽细条一律清掉
         val curBg = v.background
@@ -576,10 +585,6 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                     clearOpaqueDescendants(v, 0, state)
                     return
                 }
-                topBar -> {
-                    applyWallpaperSlice(v, state, counts)
-                    // 顶栏子树可能还有底板，继续往下走
-                }
                 isTopThin(v, state) -> {
                     v.background = null
                     counts.cleared++
@@ -603,7 +608,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         if (v is ViewGroup) {
             for (i in 0 until v.childCount) {
                 val child = v.getChildAt(i) ?: continue
-                processPages(child, depth + 1, state)
+                processPages(child, depth + 1, state, inTopBar || topBar)
                 if (state.budget <= 0) break
             }
         }
