@@ -343,6 +343,12 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 dumpDiag = false
                 runCatching { dumpBars(decor, state) }
             }
+            val nowMs = System.currentTimeMillis()
+            if (activity.javaClass.name == "com.tencent.mm.ui.LauncherUI" && nowMs - lastHitDump > 4000L) {
+                lastHitDump = nowMs
+                runCatching { dumpHits(decor, 540, 135, "strip", state) }
+                runCatching { dumpHits(decor, 540, 350, "header", state) }
+            }
             val sig = activity.javaClass.simpleName + "|clear=" + counts.cleared + "|cards=" + counts.cards + "|bars=" + counts.bars
             if (sig != lastLogSig) {
                 lastLogSig = sig
@@ -490,7 +496,13 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
                 name.contains("MMWeUIBounceView") || name.contains("LayoutListenerView") ||
                 name.contains("StatusBar")
             val fullPage = v.width >= state.sw * 0.9f && v.height >= state.sh * 0.5f
-            if (structural || fullPage) {
+            var chrome = false
+            if (v.width >= state.sw * 0.85f && v.height <= state.dp(90f)) {
+                val cl = IntArray(2)
+                v.getLocationOnScreen(cl)
+                chrome = (cl[1] >= 0 && cl[1] <= state.dp(115f)) || cl[1] >= state.sh - state.dp(140f)
+            }
+            if (structural || fullPage || chrome) {
                 v.background = null
                 counts.cleared++
             }
@@ -527,6 +539,19 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
             name.endsWith("ListView") || name.contains("PullDownListView")
         val bottomBar = isBottomBar(v, name, state)
         val topBar = !bottomBar && isTopBarLike(v, name, state)
+
+        // 顶部细条（分隔线/装饰条）：不看背景类型，凡是顶部全宽细条一律清掉
+        val curBg = v.background
+        if (curBg != null && curBg !is BackdropDrawable && curBg !is BackdropSliceDrawable &&
+            curBg !is GlassCardDrawable && v.width >= state.sw * 0.8f && v.height in 1..state.dp(16f)
+        ) {
+            val tl = IntArray(2)
+            v.getLocationOnScreen(tl)
+            if (tl[1] >= 0 && tl[1] <= state.dp(120f)) {
+                v.background = null
+                counts.cleared++
+            }
+        }
 
         if (isOpaqueSolid(v) && !bottomBar && v.width >= state.sw * 0.9f) {
             // 最底部的导航条/底栏底座（全宽、贴着屏幕下沿）直接清透明，露出窗口壁纸
@@ -607,7 +632,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
     /** 不在列表里、但长得像整行条目的不透明底板（如会话页顶部「已登录 Windows 电脑」header）。 */
     private fun isLooseRow(v: View, state: State): Boolean {
         if (v.width < state.sw * 0.82f) return false
-        if (v.height < state.dp(34f) || v.height > state.dp(132f)) return false
+        if (v.height < state.dp(24f) || v.height > state.dp(150f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         return loc[1] > state.dp(96f)
@@ -670,10 +695,10 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         }
         val cur = row.background
         if (cur !is GlassCardDrawable || cur.styleKey != state.cardKey) {
-            stripRowFills(row, 0, state)
             row.background = GlassCardDrawable(state.cardColor, state.cornerPx)
             state.counts.cards++
         }
+        if (row.width > 0 && row.height > 0) stripRowFills(row, 0, state)
     }
 
     /** 行内盖住整行的不透明底板（白底/九宫格/状态列表）清掉，让卡片露出来。 */
@@ -865,6 +890,25 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
     }
 
     private var dumpDiag = true
+    private var lastHitDump = 0L
+
+    private fun dumpHits(root: View, px: Int, py: Int, label: String, state: State) {
+        val out = ArrayList<String>()
+        fun walk(v: View, d: Int) {
+            if (d > 26 || out.size > 10 || !v.isShown) return
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            if (px in loc[0]..(loc[0] + v.width) && py in loc[1]..(loc[1] + v.height)) {
+                val bg = v.background
+                out += v.javaClass.name.substringAfterLast('.') + "[" + v.width + "x" + v.height + "@" + loc[1] + " " +
+                    (bg?.javaClass?.simpleName ?: "null") +
+                    (if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else "") + "]"
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1)
+        }
+        walk(root, 0)
+        Log.i(TAG, "hits@$label: " + out.joinToString(" < "))
+    }
 
     /** 临时诊断：列出顶/底区域所有全宽 View 的类名、背景与位置。 */
     private fun dumpBars(decor: View, state: State) {

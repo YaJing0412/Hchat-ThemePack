@@ -35,7 +35,7 @@
     "bubblePaddingV": 8,
     "bubbleGap": 6,
     "backdropCard": "#99FFFFFF",
-    "backdropBar": "#EBFFFFFF"
+    "backdropBar": "#F5FFFFFF"
   },
   "components": {
     "widget.messageBubble": {
