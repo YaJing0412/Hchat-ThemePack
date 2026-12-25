@@ -10,14 +10,14 @@
   "tokens": {
     "accent": "#FF19B94D",
     "onAccent": "#FFFFFFFF",
-    "textPrimary": "#FFFFFFFF",
-    "textSecondary": "#B3FFFFFF",
-    "textTertiary": "#80FFFFFF",
-    "bubbleIn": "#1AFFFFFF",
+    "textPrimary": "#FF1C1C1E",
+    "textSecondary": "#99000000",
+    "textTertiary": "#66000000",
+    "bubbleIn": "#FFFFFFFF",
     "bubbleOut": "#FF19B94D",
-    "bubbleInText": "#FFFFFFFF",
+    "bubbleInText": "#FF1C1C1E",
     "bubbleOutText": "#FFFFFFFF",
-    "divider": "#33FFFFFF",
+    "divider": "#1F000000",
     "glassTint": "#FFFFFFFF",
     "glassRim": "#FFFFFFFF",
     "glassEnabled": true,
@@ -43,7 +43,7 @@
       "glassAlpha": 12,
       "refractionLevel": 0,
       "dispersion": false,
-      "bubbleInText": "#FFFFFFFF",
+      "bubbleInText": "#FF1C1C1E",
       "bubbleOutText": "#FFFFFFFF"
     },
     "widget.floatingFooter": {
@@ -76,7 +76,7 @@
       "refractionLevel": 14,
       "dispersion": false,
       "glassAlpha": 30,
-      "textPrimary": "#FFFFFFFF"
+      "textPrimary": "#FF1C1C1E"
     }
   },
   "legacy": {
@@ -86,13 +86,13 @@
       "message_bubble_liquid_enable": false,
       "message_bubble_liquid_corner_radius": 12,
       "message_bubble_liquid_bg_alpha": 12,
-      "message_bubble_liquid_text_color": "#FFFFFFFF",
+      "message_bubble_liquid_text_color": "#FF1C1C1E",
       "message_bubble_liquid_vertical_gap": 4,
       "message_bubble_liquid_vertical_padding": 8
     },
     "Hchat_message_text_color_config": {
       "message_text_color_enable": true,
-      "message_text_color_left_light": "#FFFFFFFF",
+      "message_text_color_left_light": "#FF1C1C1E",
       "message_text_color_right_light": "#FFFFFFFF",
       "message_text_color_left_dark": "#FFFFFFFF",
       "message_text_color_right_dark": "#FFFFFFFF"

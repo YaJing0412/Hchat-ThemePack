@@ -40,6 +40,8 @@ import android.widget.Toast
 import android.widget.VideoView
 import h.Hchat.BuildConfig
 import h.Hchat.R
+import h.Hchat.ui.theme.HchatThemeAppearance
+import h.Hchat.ui.theme.HchatThemeResolver
 import h.Hchat.ui.theme.HchatThemeStore
 import h.Hchat.ui.theme.LocalHchatTheme
 import h.Hchat.ui.theme.toMiuixColors
@@ -1233,7 +1235,11 @@ object MiuixSettingsPage {
                 CompositionLocalProvider(
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalSettingsBackHandlerRegistry provides settingsBackHandlers,
-                    LocalHchatTheme provides HchatThemeStore.current(activity, isDarkMode(activity))
+                    // 模块设置界面固定用内置设计色板：用户主题包只作用于微信界面，
+                    // 否则主题的白色正文/浅色 token 会把设置页文字冲成白底白字。
+                    LocalHchatTheme provides HchatThemeResolver.builtin(
+                        if (isDarkMode(activity)) HchatThemeAppearance.DARK else HchatThemeAppearance.LIGHT
+                    )
                 ) {
                     HchatMiuixTheme(activity) {
                         readmeDialogPlugin.value?.let { plugin ->
@@ -2908,8 +2914,12 @@ internal fun rememberPressFeedbackColor(pressed: Boolean): Color {
 
 @Composable
 internal fun HchatMiuixTheme(context: Context, content: @Composable () -> Unit) {
-    val colors = LocalHchatTheme.current.toMiuixColors(isDarkMode(context))
-    MiuixTheme(colors = colors, content = content)
+    // 设置界面固定内置色板，不消费用户主题包的 token。
+    val dark = isDarkMode(context)
+    val builtin = HchatThemeResolver.builtin(
+        if (dark) HchatThemeAppearance.DARK else HchatThemeAppearance.LIGHT
+    )
+    MiuixTheme(colors = builtin.toMiuixColors(dark), content = content)
 }
 
 @OptIn(ExperimentalAnimationApi::class)

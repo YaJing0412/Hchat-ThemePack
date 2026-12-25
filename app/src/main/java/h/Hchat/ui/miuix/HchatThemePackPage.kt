@@ -147,7 +147,40 @@ internal fun HchatThemePackMiuixPage(
                     InfoRow(label = "格式", value = "HchatTheme · schemaVersion 1")
                 }
             }
+
+            item {
+                SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "导出")
+            }
+            item {
+                val lightEntry = entries.firstOrNull { it.id == selectedLight }
+                val darkEntry = entries.firstOrNull { it.id == selectedDark }
+                SettingsCard {
+                    ActionRow(
+                        title = "导出浅色模式主题",
+                        summary = lightEntry?.let { "${it.name} · ${HchatThemeRepository.exportFileName(it)}" }
+                            ?: "当前是内置默认，先选一个浅色主题再导出"
+                    ) {
+                        launchExport(context, activity, lightEntry)
+                    }
+                    InsetDivider()
+                    ActionRow(
+                        title = "导出深色模式主题",
+                        summary = darkEntry?.let { "${it.name} · ${HchatThemeRepository.exportFileName(it)}" }
+                            ?: "当前是内置默认，先选一个深色主题再导出"
+                    ) {
+                        launchExport(context, activity, darkEntry)
+                    }
+                }
+            }
         }
+    }
+}
+
+private fun launchExport(context: Context, activity: Activity?, entry: HchatThemeEntry?) {
+    when {
+        entry == null -> Toast.makeText(context, "先在对应模式应用一个主题包再导出", Toast.LENGTH_SHORT).show()
+        activity == null -> Toast.makeText(context, "当前页面无法打开文件管理器", Toast.LENGTH_SHORT).show()
+        else -> HchatThemeImportBridge.launchExport(activity, entry) { }
     }
 }
 
@@ -164,19 +197,22 @@ private fun themePackSummary(entry: HchatThemeEntry): String {
     return "v${entry.version} · $appearance · $source"
 }
 
-/** 选文件导入主题包（SAF），复用现有 ConfigImportExportBridge 的 onActivityResult 挂钩方式。 */
+/** 选文件导入 / 导出主题包（SAF），复用现有 ConfigImportExportBridge 的 onActivityResult 挂钩方式。 */
 internal object HchatThemeImportBridge {
 
-    private const val REQUEST_CODE = 0x48435448
+    private const val REQUEST_CODE_IMPORT = 0x48435448
+    private const val REQUEST_CODE_EXPORT = 0x48435449
 
     private val hookedClasses = HashSet<Class<*>>()
     private var currentActivity: Activity? = null
     private var callback: ((Boolean) -> Unit)? = null
+    private var pendingExportBytes: ByteArray? = null
 
     @Synchronized
     fun launchImport(activity: Activity, onDone: (Boolean) -> Unit) {
         currentActivity = activity
         callback = onDone
+        pendingExportBytes = null
         hookActivityResult(activity.javaClass)
         hookActivityResult(Activity::class.java)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -185,10 +221,37 @@ internal object HchatThemeImportBridge {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.preferSystemDocumentsUi(activity)
         try {
-            activity.startActivityForResult(intent, REQUEST_CODE)
+            activity.startActivityForResult(intent, REQUEST_CODE_IMPORT)
         } catch (_: Throwable) {
             callback = null
             Toast.makeText(activity, "当前系统不支持选择文件", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Synchronized
+    fun launchExport(activity: Activity, entry: HchatThemeEntry, onDone: (Boolean) -> Unit) {
+        val bytes = HchatThemeRepository.readRawBytes(activity, entry)
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(activity, "读取主题包失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        currentActivity = activity
+        callback = onDone
+        pendingExportBytes = bytes
+        hookActivityResult(activity.javaClass)
+        hookActivityResult(Activity::class.java)
+        val isZip = entry.fileName.endsWith(".zip")
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (isZip) "application/zip" else "application/json"
+            putExtra(Intent.EXTRA_TITLE, HchatThemeRepository.exportFileName(entry))
+        }.preferSystemDocumentsUi(activity)
+        try {
+            activity.startActivityForResult(intent, REQUEST_CODE_EXPORT)
+        } catch (_: Throwable) {
+            pendingExportBytes = null
+            callback = null
+            Toast.makeText(activity, "当前系统不支持保存文件", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -199,27 +262,48 @@ internal object HchatThemeImportBridge {
             XposedBridge.hookAllMethods(clazz, "onActivityResult", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val requestCode = param.args.getOrNull(0) as? Int ?: return
-                    if (requestCode != REQUEST_CODE) return
+                    if (requestCode != REQUEST_CODE_IMPORT && requestCode != REQUEST_CODE_EXPORT) return
                     val activity = currentActivity ?: return
                     val resultCode = param.args.getOrNull(1) as? Int ?: return
                     if (resultCode != Activity.RESULT_OK) {
-                        callback?.invoke(false)
-                        callback = null
-                        currentActivity = null
+                        finish(false)
                         return
                     }
-                    val data = param.args.getOrNull(2) as? Intent ?: return
-                    val uri = data.data ?: return
-                    val result = HchatThemeRepository.importFromUri(activity, uri)
-                    Toast.makeText(activity, result.message, Toast.LENGTH_LONG).show()
-                    val done = callback
-                    callback = null
-                    currentActivity = null
-                    done?.invoke(result.ok)
+                    val uri = (param.args.getOrNull(2) as? Intent)?.data ?: return
+                    if (requestCode == REQUEST_CODE_IMPORT) {
+                        val result = HchatThemeRepository.importFromUri(activity, uri)
+                        Toast.makeText(activity, result.message, Toast.LENGTH_LONG).show()
+                        finish(result.ok)
+                    } else {
+                        val bytes = pendingExportBytes
+                        pendingExportBytes = null
+                        val ok = bytes != null && try {
+                            val out = activity.contentResolver.openOutputStream(uri)
+                                ?: throw IllegalStateException("无法打开输出流")
+                            out.use { it.write(bytes) }
+                            true
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        Toast.makeText(
+                            activity,
+                            if (ok) "已导出主题包" else "导出失败",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        finish(ok)
+                    }
                 }
             })
             hookedClasses.add(clazz)
         } catch (_: Throwable) {
         }
+    }
+
+    private fun finish(ok: Boolean) {
+        val done = callback
+        callback = null
+        currentActivity = null
+        pendingExportBytes = null
+        done?.invoke(ok)
     }
 }

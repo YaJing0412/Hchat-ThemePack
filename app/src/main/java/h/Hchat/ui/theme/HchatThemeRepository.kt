@@ -177,6 +177,23 @@ internal object HchatThemeRepository {
         return HchatThemeImportResult(true, "已导入「${pack.name}」$suffix")
     }
 
+    /** 读取主题包原始字节：内置走 [readBuiltin]，已导入读用户目录文件。用于导出/克隆编辑。 */
+    fun readRawBytes(context: Context, entry: HchatThemeEntry): ByteArray? = when (entry.source) {
+        HchatThemeSource.BUILTIN -> readBuiltin(context, entry.fileName)
+        HchatThemeSource.IMPORTED -> try {
+            val file = File(userDir(context), entry.fileName)
+            if (file.isFile) file.readBytes() else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 导出建议文件名：`<id>-v<version>.hctheme.(zip|json)`。 */
+    fun exportFileName(entry: HchatThemeEntry): String {
+        val ext = if (entry.fileName.endsWith(EXTENSION_ZIP)) EXTENSION_ZIP else EXTENSION_JSON
+        return "${sanitizeFileName(entry.id)}-v${sanitizeFileName(entry.version)}$ext"
+    }
+
     fun deleteImported(context: Context, id: String): Boolean {
         val dir = userDir(context)
         val files = dir.listFiles() ?: return false
