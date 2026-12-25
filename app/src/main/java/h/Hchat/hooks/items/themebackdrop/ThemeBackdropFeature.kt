@@ -673,7 +673,7 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
 
     /** 不在列表里、但长得像整行条目的不透明底板（会话 header、设置页白行、我页资料块）。 */
     private fun isLooseRow(v: View, state: State): Boolean {
-        if (v.width < state.sw * 0.78f) return false
+        if (v.width < state.sw * 0.75f) return false
         if (v.height < state.dp(24f) || v.height > state.dp(420f)) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
@@ -990,19 +990,20 @@ private class ThemeBackdropRuntime(context: FeatureContext) {
         val out = ArrayList<String>()
         val gr = android.graphics.Rect()
         fun walk(v: View, d: Int) {
-            if (d > 26 || out.size >= 42) return
+            if (d > 26 || out.size >= 60) return
             if (!v.isShown) return
             val w = v.width
             val h = v.height
-            if (w >= state.sw * 0.8f && h in 1..state.dp(200f) && w <= state.sw + 10 && v.getGlobalVisibleRect(gr)) {
+            if (w >= state.sw * 0.5f && h in 1..state.dp(200f) && w <= state.sw + 10 && v.getGlobalVisibleRect(gr)) {
                 val loc = IntArray(2)
                 v.getLocationOnScreen(loc)
                 val bg = v.background
                 val bg0 = bg?.javaClass?.simpleName?.take(16) ?: "null"
                 val extra = if (bg is ColorDrawable) "(#${Integer.toHexString(bg.color)})" else ""
                 val blank = if (isBlankRow(v)) "!blank" else ""
-                out += v.javaClass.name.substringAfterLast('.') + "/" + w + "x" + h + "@" + loc[1] +
-                    "/" + bg0 + extra + blank
+                val txt = (v as? TextView)?.text?.toString()?.take(8)?.replace("\n", " ")
+                out += v.javaClass.name.substringAfterLast('.') + "/" + w + "x" + h + "@" + loc[1] + "," + loc[0] +
+                    "/" + bg0 + extra + blank + (if (txt.isNullOrEmpty()) "" else "=「$txt」")
             }
             if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, d + 1)
