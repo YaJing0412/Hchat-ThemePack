@@ -113,37 +113,44 @@ def make_bubbles() -> dict:
 
 
 def make_background() -> Image.Image:
+    """暖灰室内虚化壁纸（复刻 Figma 稿里的虚化房间背景，浅色版）：中亮度，暗色文字可读。"""
     w, h = 1080, 2340
-    img = Image.new("RGBA", (w, h))
+    img = Image.new("RGB", (w, h))
     px = img.load()
+    top = (172, 165, 157)
+    mid = (150, 144, 137)
+    bot = (117, 111, 105)
     for y in range(h):
         t = y / (h - 1)
         if t < 0.5:
             k = t / 0.5
-            c = tuple(int(DARK_BG_TOP[i] * (1 - k) + DARK_BG_MID[i] * k) for i in range(3))
+            c = tuple(int(top[i] * (1 - k) + mid[i] * k) for i in range(3))
         else:
             k = (t - 0.5) / 0.5
-            c = tuple(int(DARK_BG_MID[i] * (1 - k) + DARK_BG_BOTTOM[i] * k) for i in range(3))
+            c = tuple(int(mid[i] * (1 - k) + bot[i] * k) for i in range(3))
         for x in range(w):
-            px[x, y] = (c[0], c[1], c[2], 255)
+            px[x, y] = c
 
-    # 两团柔光，模拟 visionOS 空间感
-    glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse((-260, 160, 560, 980), fill=(255, 255, 255, 30))
-    gd.ellipse((520, 1240, 1460, 2180), fill=(255, 240, 220, 26))
-    glow = glow.filter(ImageFilter.GaussianBlur(180))
-    img = Image.alpha_composite(img, glow)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.rounded_rectangle((-140, 120, 520, 1020), radius=70, fill=(214, 207, 196, 160))   # 左侧亮窗
+    d.rounded_rectangle((780, -140, 1200, 840), radius=50, fill=(92, 84, 77, 170))     # 右上深色柜体
+    d.rounded_rectangle((430, 600, 700, 1460), radius=40, fill=(174, 160, 143, 130))   # 中部暖色墙板
+    d.ellipse((630, 740, 1000, 1110), fill=(255, 226, 188, 140))                       # 台灯暖光
+    d.rounded_rectangle((-100, 1600, 1180, 2440), radius=0, fill=(86, 80, 74, 155))    # 桌面暗带
+    d.rounded_rectangle((800, 1540, 1140, 2080), radius=44, fill=(68, 62, 58, 150))    # 右下深色摆件
+    d.rounded_rectangle((60, 1260, 340, 1680), radius=40, fill=(196, 186, 170, 110))   # 中左浅色靠垫
+    layer = layer.filter(ImageFilter.GaussianBlur(120))
+    img = Image.alpha_composite(img.convert("RGBA"), layer)
 
-    # 四周轻微压暗
     vignette = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     vp = vignette.load()
     for y in range(h):
         for x in range(w):
             dx = (x - w / 2) / (w / 2)
             dy = (y - h / 2) / (h / 2)
-            d = min(1.0, (dx * dx + dy * dy) ** 0.5 / 1.35)
-            vp[x, y] = (0, 0, 0, int(56 * d * d))
+            dd = min(1.0, (dx * dx + dy * dy) ** 0.5 / 1.4)
+            vp[x, y] = (0, 0, 0, int(60 * dd * dd))
     img = Image.alpha_composite(img, vignette)
     return img.convert("RGB")
 

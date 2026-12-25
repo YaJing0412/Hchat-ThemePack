@@ -47,6 +47,8 @@ internal object HchatTokenRegistry {
         color("success", "#2FB36D", "#4CC38A"),
         color("glassTint", "#FFFFFF", "#2C2C2E"),
         color("glassRim", "#FFFFFF", "#FFFFFF"),
+        color("backdropCard", "#99FFFFFF", "#40FFFFFF"),
+        color("backdropBar", "#66FFFFFF", "#26000000"),
         int("radiusBubble", 6, 32, 24, 24),
         int("bubbleTailRadius", 0, 16, 0, 0),
         int("radiusCard", 8, 36, 18, 18),

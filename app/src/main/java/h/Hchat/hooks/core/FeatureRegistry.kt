@@ -41,7 +41,7 @@ import h.Hchat.hooks.items.keepalive.WeChatKeepAliveFeature
 import h.Hchat.hooks.items.keywordnotify.KeywordNotificationFeature
 import h.Hchat.hooks.items.membertitle.MemberTitleFeature
 import h.Hchat.hooks.items.messageaffix.MessageAffixFeature
-import h.Hchat.hooks.items.chatbackground.ChatBackgroundFeature
+import h.Hchat.hooks.items.themebackdrop.ThemeBackdropFeature
 import h.Hchat.hooks.items.messagebubble.MessageBubbleFeature
 import h.Hchat.hooks.items.messagetextcolor.MessageTextColorFeature
 import h.Hchat.hooks.items.messageblock.MessageBlockFeature
@@ -165,7 +165,7 @@ object FeatureRegistry {
             .register(HomeListCardFeature())
             .register(FloatingChatTopBarFeature())
             .register(MessageBubbleFeature())
-            .register(ChatBackgroundFeature())
+            .register(ThemeBackdropFeature())
             .register(MessageTextColorFeature())
             .register(HomeTextColorFeature())
             .register(HideChatAvatarFeature())

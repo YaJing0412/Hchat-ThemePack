@@ -1,0 +1,649 @@
+package h.Hchat.hooks.items.themebackdrop
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.ImageView
+import h.Hchat.hooks.core.BaseFeature
+import h.Hchat.hooks.core.FeatureContext
+import h.Hchat.preferences.HchatStorage
+import h.Hchat.ui.theme.HchatThemeAssets
+import h.Hchat.ui.theme.HchatThemeStore
+import java.io.File
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+
+/**
+ * 主题背景层：把主题包 `assets.chatBackground` 壁纸铺到整个应用（窗口层），
+ * 再逐页清掉微信的不透明底色，让壁纸透出来；列表行套主题定义磨砂玻璃卡片。
+ *
+ * 思路来自 lexin（8.0.80 实测）：
+ *  - 壁纸只画在不滚动的 Window 背景上（TopBandDrawable 同款做法），滚动层全部透明，避免下拉错位；
+ *  - 页面容器（LayoutListenerView / MMWeUIBounceView / NestedScrollView / 列表）背景清空；
+ *  - 列表行加左右内缩 + 行距 + 半透明圆角卡片，行内盖住整行的底板一并清掉；
+ *  - 聊天页只清结构容器 + ChattingImageBGView，不给消息行套卡片。
+ *
+ * 纯主题驱动：颜色/圆角取主题 token（backdropCard / backdropBar / radiusCard / spaceCardGap）。
+ */
+class ThemeBackdropFeature : BaseFeature() {
+    private var runtime: ThemeBackdropRuntime? = null
+
+    override fun featureId(): String = ID
+
+    override fun name(): String = "主题背景与玻璃卡片"
+
+    override fun onFeatureInstall(context: FeatureContext) {
+        runtime = ThemeBackdropRuntime(context).also { it.install() }
+    }
+
+    override fun onFeatureDestroy(context: FeatureContext) {
+        runtime?.destroy()
+        runtime = null
+    }
+
+    companion object {
+        const val ID = "theme_backdrop"
+    }
+}
+
+private class ThemeBackdropRuntime(context: FeatureContext) {
+
+    private val appContext: Context = context.hostContext().applicationContext ?: context.hostContext()
+    private val application = appContext as? Application
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val density = appContext.resources.displayMetrics.density
+    private var active = true
+
+    private var currentActivity: WeakReference<Activity>? = null
+    private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var listenerDecor: WeakReference<View>? = null
+    private var lastLayoutApply = 0L
+    private var applying = false
+
+    private var cachedBitmap: Bitmap? = null
+    private var cachedPath: String? = null
+    private var cachedModified = -1L
+    private var cachedThemeKey: String? = null
+    private var lastBgKey: String? = null
+    private var lastLogSig: String? = null
+    private var missingLogged = false
+
+    private val callbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+
+        override fun onActivityResumed(activity: Activity) {
+            if (!active) return
+            if (!isSupportedActivity(activity)) {
+                Log.i(TAG, "skip activity=${activity.javaClass.name}")
+                return
+            }
+            currentActivity = WeakReference(activity)
+            Log.i(TAG, "resume ${activity.javaClass.name}")
+            postApply(activity, 80L)
+            postApply(activity, 300L)
+            postApply(activity, 800L)
+            postApply(activity, 1600L)
+        }
+
+        override fun onActivityPaused(activity: Activity) = Unit
+
+        override fun onActivityStopped(activity: Activity) {
+            if (currentActivity?.get() === activity) removeListener()
+        }
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) {
+            if (currentActivity?.get() === activity) {
+                currentActivity = null
+                removeListener()
+            }
+        }
+    }
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!active) return@OnSharedPreferenceChangeListener
+        mainHandler.post {
+            if (!active) return@post
+            cachedBitmap = null
+            cachedPath = null
+            cachedThemeKey = null
+            lastBgKey = null
+            val activity = currentActivity?.get() ?: return@post
+            postApply(activity, 180L)
+        }
+    }
+
+    private val themePrefs: SharedPreferences
+        get() = HchatStorage.preferences(appContext, HchatThemeStore.PREFS_NAME)
+
+    fun install() {
+        if (application == null) {
+            Log.i(TAG, "install failed: application is null")
+            return
+        }
+        application.registerActivityLifecycleCallbacks(callbacks)
+        runCatching { themePrefs.registerOnSharedPreferenceChangeListener(prefsListener) }
+        Log.i(TAG, "installed")
+    }
+
+    fun destroy() {
+        active = false
+        removeListener()
+        runCatching { application?.unregisterActivityLifecycleCallbacks(callbacks) }
+        runCatching { themePrefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
+        mainHandler.removeCallbacksAndMessages(null)
+        cachedBitmap = null
+    }
+
+    private fun postApply(activity: Activity, delayMs: Long) {
+        mainHandler.postDelayed({
+            if (!active || activity.isFinishing || activity.isDestroyed) return@postDelayed
+            if (currentActivity?.get() !== activity) return@postDelayed
+            runCatching { applyNow(activity) }.onFailure { Log.i(TAG, "apply failed: ${it.message}") }
+        }, delayMs)
+    }
+
+    private fun isSupportedActivity(activity: Activity): Boolean {
+        val n = activity.javaClass.name
+        if (!n.startsWith("com.tencent.mm")) return false
+        val skip = listOf(
+            "WebView", "Pay", "Wallet", "Camera", "Scan", "Login", "Share", "Dialog", "Popup",
+            "Floating", "AppBrand", "VoIP", "Voip", "Live", "Video", "Sight", "Picker", "Emoji",
+            "ImagePreview", "Record", "Game", "Multitask", "Ext", "Float"
+        )
+        if (skip.any { n.contains(it) }) return false
+        // 主动白名单：主界面、会话页、设置/资料/搜索/联系人等列表型页面
+        return n == "com.tencent.mm.ui.LauncherUI" ||
+            n.contains(".ui.chatting.ChattingUI") ||
+            n.contains(".plugin.setting.") ||
+            n.contains(".plugin.profile.") ||
+            n.contains(".plugin.fts.") ||
+            n.contains(".ui.contact.") ||
+            n.contains(".ui.mvvm.") ||
+            n.contains(".ui.HomeUI")
+    }
+
+    private fun isNight(): Boolean {
+        val mode = appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return mode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun isChatActivity(activity: Activity): Boolean {
+        val n = activity.javaClass.name
+        return n.contains(".ui.chatting.") && !n.contains("ChattingUI\$")
+    }
+
+    private class Counts {
+        var cleared = 0
+        var cards = 0
+        var bars = 0
+    }
+
+    private class State(
+        val sw: Int,
+        val sh: Int,
+        val density: Float,
+        val cardColor: Int,
+        val barColor: Int,
+        val cornerPx: Float,
+        val insetPx: Int,
+        val gapPx: Int,
+        val minRowH: Int,
+        val barKey: String,
+        val counts: Counts
+    ) {
+        var budget = 700
+
+        fun dp(value: Float): Int = (value * density).toInt()
+
+        val cardKey: String = "card:" + Integer.toHexString(cardColor) + ":" + cornerPx.toInt()
+    }
+
+    private fun applyNow(activity: Activity) {
+        if (!active || applying) return
+        val decor = activity.window?.decorView ?: return
+        if (decor.width <= 0 || decor.height <= 0) return
+        attachListener(activity)
+        val bitmap = resolveBitmap() ?: run {
+            if (!missingLogged) {
+                missingLogged = true
+                val night = isNight()
+                val theme = HchatThemeStore.current(appContext, night)
+                Log.i(TAG, "no wallpaper: pack=${theme.packId} asset=${theme.asset("chatBackground")}")
+            }
+            return
+        }
+        applying = true
+        try {
+            val night = isNight()
+            val theme = HchatThemeStore.current(appContext, night)
+            val cardColor = theme.color("backdropCard")
+            val barColor = theme.color("backdropBar")
+            val cornerPx = theme.dp("radiusCard") * density
+            val gap = theme.dp("spaceCardGap").toInt().let { if (it <= 0) 8 else it }
+            val inset = 10
+            val sw = appContext.resources.displayMetrics.widthPixels
+            val sh = appContext.resources.displayMetrics.heightPixels
+
+            val bgKey = (cachedPath ?: "") + "|" + cachedModified + "|" + sw + "x" + sh
+            if (lastBgKey != bgKey || decor.background !is BackdropDrawable) {
+                @Suppress("DEPRECATION")
+                activity.window?.setBackgroundDrawable(BackdropDrawable(bitmap))
+                lastBgKey = bgKey
+            }
+
+            val counts = Counts()
+            val state = State(
+                sw = sw,
+                sh = sh,
+                density = density,
+                cardColor = cardColor,
+                barColor = barColor,
+                cornerPx = cornerPx,
+                insetPx = (inset * density).toInt(),
+                gapPx = (gap * density).toInt(),
+                minRowH = (26 * density).toInt(),
+                barKey = "card:" + Integer.toHexString(barColor) + ":" + cornerPx.toInt(),
+                counts = counts
+            )
+            if (isChatActivity(activity)) {
+                processChat(decor, 0, state)
+            } else {
+                processPages(decor, 0, state)
+            }
+            val sig = activity.javaClass.simpleName + "|clear=" + counts.cleared + "|cards=" + counts.cards + "|bars=" + counts.bars
+            if (sig != lastLogSig) {
+                lastLogSig = sig
+                Log.i(TAG, "applied $sig")
+            }
+        } finally {
+            applying = false
+        }
+    }
+
+    // ── 壁纸解码 ─────────────────────────────────────────────────────────────
+
+    private fun resolveBitmap(): Bitmap? {
+        val night = isNight()
+        val theme = HchatThemeStore.current(appContext, night)
+        val packId = theme.packId ?: return null
+        val relative = theme.asset("chatBackground") ?: return null
+        val file = HchatThemeAssets.resolve(appContext, packId, relative) ?: return null
+        val key = packId + ":" + relative
+        val cached = cachedBitmap
+        if (cached != null && !cached.isRecycled && cachedPath == file.absolutePath &&
+            cachedModified == file.lastModified() && cachedThemeKey == key
+        ) {
+            return cached
+        }
+        val bitmap = decodeLimited(file) ?: return null
+        cachedBitmap = bitmap
+        cachedPath = file.absolutePath
+        cachedModified = file.lastModified()
+        cachedThemeKey = key
+        missingLogged = false
+        return bitmap
+    }
+
+    private fun decodeLimited(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val maxW = appContext.resources.displayMetrics.widthPixels.coerceAtLeast(1080)
+        val maxH = appContext.resources.displayMetrics.heightPixels.coerceAtLeast(1920)
+        var sample = 1
+        while (bounds.outWidth / sample > maxW || bounds.outHeight / sample > maxH) sample *= 2
+        return BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+    }
+
+    // ── 全局布局监听（切 tab / fragment 切换时自愈） ─────────────────────────
+
+    private fun attachListener(activity: Activity) {
+        val decor = activity.window?.decorView ?: return
+        if (listenerDecor?.get() === decor && layoutListener != null) return
+        removeListener()
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!active) return@OnGlobalLayoutListener
+            val act = currentActivity?.get() ?: return@OnGlobalLayoutListener
+            if (act !== activity) return@OnGlobalLayoutListener
+            val now = System.currentTimeMillis()
+            if (now - lastLayoutApply < 450L) return@OnGlobalLayoutListener
+            lastLayoutApply = now
+            mainHandler.postDelayed({
+                if (!active || currentActivity?.get() !== activity) return@postDelayed
+                if (activity.isFinishing || activity.isDestroyed) return@postDelayed
+                runCatching { applyNow(activity) }.onFailure { Log.i(TAG, "reapply failed: ${it.message}") }
+            }, 90L)
+        }
+        runCatching { decor.viewTreeObserver.addOnGlobalLayoutListener(listener) }
+        layoutListener = listener
+        listenerDecor = WeakReference(decor)
+    }
+
+    private fun removeListener() {
+        val l = layoutListener ?: return
+        val d = listenerDecor?.get()
+        runCatching {
+            if (d != null && d.viewTreeObserver.isAlive) d.viewTreeObserver.removeOnGlobalLayoutListener(l)
+        }
+        layoutListener = null
+        listenerDecor = null
+    }
+
+    // ── 聊天页：清结构容器底板，露出窗口壁纸 ─────────────────────────────────
+
+    private fun processChat(v: View, depth: Int, state: State) {
+        if (depth > 26 || state.budget <= 0) return
+        state.budget--
+        if (!v.isShown) return
+        val name = v.javaClass.name
+        val counts = state.counts
+
+        if (name.contains("ChattingImageBG")) {
+            if (v is ImageView && v.drawable != null) {
+                v.setImageDrawable(null)
+                counts.cleared++
+            }
+            if (v.background != null && v.background !is BackdropDrawable) {
+                v.background = null
+                counts.cleared++
+            }
+            return
+        }
+
+        if (isOpaqueSolid(v)) {
+            val structural = name.contains("ChattingUI") || name.contains("ChattingContent") ||
+                name.contains("MMChattingListView") || name.contains("ChattingScrollLayout") ||
+                name.contains("NestedScrollView") || name.contains("RecyclerView") ||
+                name.contains("ListView") || name.contains("ActionBar") ||
+                name.contains("MMWeUIBounceView") || name.contains("LayoutListenerView") ||
+                name.contains("StatusBar")
+            val fullPage = v.width >= state.sw * 0.9f && v.height >= state.sh * 0.5f
+            if (structural || fullPage) {
+                v.background = null
+                counts.cleared++
+            }
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                val child = v.getChildAt(i) ?: continue
+                processChat(child, depth + 1, state)
+                if (state.budget <= 0) break
+            }
+        }
+    }
+
+    // ── 其它页面：清底板 + 列表卡片 + 顶/底栏玻璃 ─────────────────────────────
+
+    private fun processPages(v: View, depth: Int, state: State) {
+        if (depth > 24 || state.budget <= 0) return
+        state.budget--
+        if (!v.isShown) return
+        val name = v.javaClass.name
+        if (name.contains("Chatting")) return
+        val bg = v.background
+        if (bg is GlassCardDrawable) return // 已处理过的卡片行（含子树）
+        val counts = state.counts
+
+        val isList = isListClass(name, v)
+        val isScrollOrContainer = name.contains("LayoutListenerView") || name.contains("MMWeUIBounceView") ||
+            name.contains("NestedScrollView") || name.contains("ScrollView") ||
+            name.contains("RecyclerView") || name.contains("ViewPager") ||
+            name.endsWith("ListView") || name.contains("PullDownListView")
+        val bottomBar = isBottomBar(v, name, state)
+        val topBar = !bottomBar && isTopBarLike(v, name, state)
+
+        if (isOpaqueSolid(v)) {
+            when {
+                bottomBar -> {
+                    if (bg !is GlassCardDrawable || bg.styleKey != state.barKey) {
+                        v.background = GlassCardDrawable(state.barColor, state.cornerPx)
+                        counts.bars++
+                    }
+                    return
+                }
+                topBar -> {
+                    val topKey = "card:" + Integer.toHexString(state.barColor) + ":0"
+                    if (bg !is GlassCardDrawable || bg.styleKey != topKey) {
+                        v.background = GlassCardDrawable(state.barColor, 0f)
+                        counts.bars++
+                    }
+                    // 顶栏子树可能还有底板，继续往下走
+                }
+                isScrollOrContainer || isList -> {
+                    v.background = null
+                    counts.cleared++
+                }
+                v.width >= state.sw * 0.85f && v.height >= state.sh * 0.5f -> {
+                    v.background = null
+                    counts.cleared++
+                }
+            }
+        }
+
+        if (isList && v is ViewGroup) {
+            styleListRows(v, state)
+        }
+
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                val child = v.getChildAt(i) ?: continue
+                processPages(child, depth + 1, state)
+                if (state.budget <= 0) break
+            }
+        }
+    }
+
+    private fun isListClass(name: String, v: View): Boolean {
+        if (name.contains("Chatting") || name.contains("MMChatting")) return false
+        return name.contains("RecyclerView") || name.endsWith("ListView") ||
+            name.contains("PullDownListView") || name.contains("AbsListView")
+    }
+
+    private fun isBottomBar(v: View, name: String, state: State): Boolean {
+        if (name.contains("BottomTab") || name.contains("TaskBarBottomView") ||
+            name.contains("LauncherUIBottomTab")
+        ) return true
+        if (v.width >= state.sw * 0.95f && v.height in state.dp(44f)..state.dp(110f)) {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            if (loc[1] > 0 && loc[1] + v.height >= state.sh - state.dp(10f)) return true
+        }
+        return false
+    }
+
+    private fun isTopBarLike(v: View, name: String, state: State): Boolean {
+        if (v.width < state.sw * 0.9f) return false
+        if (v.height < state.dp(36f) || v.height > state.dp(120f)) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        return loc[1] <= state.dp(140f) &&
+            (name.contains("ActionBar") || name.contains("StatusBar") || name.contains("TitleBar") ||
+                name.contains("TopBar") || name.contains("Header") ||
+                (v.height in state.dp(40f)..state.dp(96f)))
+    }
+
+    private fun styleListRows(list: ViewGroup, state: State) {
+        val listW = list.width
+        if (listW <= 0) return
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i) ?: continue
+            if (!child.isShown) continue
+            if (child.height <= state.dp(2f) && child.background != null) {
+                child.background = null
+                continue
+            }
+            if (child.height < state.minRowH) continue
+            if (child.width < listW * 0.5f) continue
+            styleRow(child, state)
+        }
+    }
+
+    private fun styleRow(row: View, state: State) {
+        val lp = row.layoutParams
+        if (lp is ViewGroup.MarginLayoutParams) {
+            if (lp.leftMargin != state.insetPx || lp.rightMargin != state.insetPx || lp.bottomMargin != state.gapPx) {
+                lp.leftMargin = state.insetPx
+                lp.rightMargin = state.insetPx
+                lp.bottomMargin = state.gapPx
+                row.layoutParams = lp
+            }
+        }
+        val cur = row.background
+        if (cur !is GlassCardDrawable || cur.styleKey != state.cardKey) {
+            stripRowFills(row, 0, state)
+            row.background = GlassCardDrawable(state.cardColor, state.cornerPx)
+            state.counts.cards++
+        }
+    }
+
+    /** 行内盖住整行的不透明底板（白底/九宫格/状态列表）清掉，让卡片露出来。 */
+    private fun stripRowFills(v: View, depth: Int, state: State) {
+        if (depth > 3 || v !is ViewGroup) return
+        val pw = v.width
+        val ph = v.height
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i) ?: continue
+            if (!c.isShown) continue
+            val d = c.background
+            if (d != null && d !is GlassCardDrawable && d !is BackdropDrawable && isOpaqueSolid(c)) {
+                val wide = pw > 0 && c.width * 10 >= pw * 6
+                val tall = ph > 0 && (c.height * 10 >= ph * 6 || c.height >= state.dp(20f))
+                if (wide && tall) {
+                    c.background = null
+                    state.counts.cleared++
+                }
+            }
+            stripRowFills(c, depth + 1, state)
+        }
+    }
+
+    private fun isOpaqueSolid(v: View): Boolean {
+        val d = v.background ?: return false
+        if (d is BackdropDrawable || d is GlassCardDrawable) return false
+        if (d is ColorDrawable) return android.graphics.Color.alpha(d.color) > 200
+        if (d is GradientDrawable) {
+            val c = d.color?.defaultColor ?: return false
+            return android.graphics.Color.alpha(c) > 200
+        }
+        val n = d.javaClass.name
+        if (n.contains("NinePatchDrawable") || n.contains("StateListDrawable") || n.contains("InsetDrawable")) {
+            return v.width >= (40 * density).toInt() && v.height >= (20 * density).toInt()
+        }
+        return false
+    }
+
+    // ── Drawable ──────────────────────────────────────────────────────────────
+
+    /** 窗口壁纸：center-crop 铺满整个窗口（含状态栏/导航栏区域）。 */
+    private class BackdropDrawable(private val bitmap: Bitmap) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val src = android.graphics.Rect()
+        private val dst = RectF()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val iw = bitmap.width
+            val ih = bitmap.height
+            if (iw <= 0 || ih <= 0) return
+            val scale = maxOf(b.width() / iw.toFloat(), b.height() / ih.toFloat())
+            val sw = (b.width() / scale).toInt().coerceAtLeast(1).coerceAtMost(iw)
+            val sh = (b.height() / scale).toInt().coerceAtLeast(1).coerceAtMost(ih)
+            val left = ((iw - sw) / 2).coerceAtLeast(0)
+            val top = ((ih - sh) / 2).coerceAtLeast(0)
+            src.set(left, top, left + sw, top + sh)
+            dst.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+            canvas.drawBitmap(bitmap, src, dst, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.setColorFilter(colorFilter)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+
+    /** 磨砂玻璃卡片：半透明底 + 1.2dp 白色柔和描边。 */
+    private class GlassCardDrawable(private val tintColor: Int, private val corner: Float) : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            this.color = tintColor
+        }
+        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f * density
+            this.color = 0x40FFFFFF
+        }
+        private val rect = RectF()
+        val styleKey: String = "card:" + Integer.toHexString(tintColor) + ":" + corner.toInt()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            rect.set(b)
+            val r = minOf(corner, minOf(rect.width(), rect.height()) / 2f).coerceAtLeast(0f)
+            canvas.drawRoundRect(rect, r, r, fill)
+            if (r > 0f && rim.strokeWidth > 0f) {
+                val half = rim.strokeWidth / 2f
+                rect.inset(half, half)
+                if (rect.width() > 0f && rect.height() > 0f) {
+                    canvas.drawRoundRect(rect, (r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f), rim)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fill.alpha = alpha
+            rim.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fill.setColorFilter(colorFilter)
+            rim.setColorFilter(colorFilter)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+        companion object {
+            private val density: Float = android.content.res.Resources.getSystem().displayMetrics.density
+        }
+    }
+
+    private companion object {
+        const val TAG = "Hchat:Backdrop"
+    }
+}

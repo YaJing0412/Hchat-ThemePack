@@ -6,7 +6,7 @@
   "version": "1.0.0",
   "appearance": "light",
   "author": "Yu-Theme",
-  "description": "visionOS 玻璃拟态：灰调磨砂背景 + 白色半透明层 + 绿色气泡。取自 Figma《WeChat UI - Apple Vision Pro》。",
+  "description": "visionOS 玻璃拟态：暖灰虚化壁纸 + 磨砂玻璃卡片 + 绿色气泡。取自 Figma《WeChat UI - Apple Vision Pro》，浅色可读性适配。",
   "tokens": {
     "accent": "#FF19B94D",
     "onAccent": "#FFFFFFFF",
@@ -33,7 +33,9 @@
     "radiusInput": 20,
     "radiusMenu": 24,
     "bubblePaddingV": 8,
-    "bubbleGap": 6
+    "bubbleGap": 6,
+    "backdropCard": "#99FFFFFF",
+    "backdropBar": "#66FFFFFF"
   },
   "components": {
     "widget.messageBubble": {
