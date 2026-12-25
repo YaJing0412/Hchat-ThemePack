@@ -179,6 +179,54 @@ def png_bytes(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+KOTLIN_OUT = (
+    REPO
+    / "app"
+    / "src"
+    / "main"
+    / "java"
+    / "h"
+    / "Hchat"
+    / "ui"
+    / "theme"
+    / "VisionGlassBuiltin.kt"
+)
+
+
+def write_builtin_kotlin() -> None:
+    """把 zip 字节以 base64 写进 Kotlin 常量，作为内置包兜底来源。
+
+    微信进程里模块 APK 可能被隐藏应用策略屏蔽而读不到 assets，
+    这份常量不依赖任何文件路径，永远可读。每段 4000 字符，避开常量池 64KB 上限。
+    """
+    import base64
+
+    raw = OUT.read_bytes()
+    b64 = base64.b64encode(raw).decode("ascii")
+    chunks = [b64[i : i + 4000] for i in range(0, len(b64), 4000)]
+    lines = [
+        "package h.Hchat.ui.theme",
+        "",
+        "/**",
+        " * VisionGlass 内置主题包兜底副本（由 design/visionglass/build_visionglass.py 生成，勿手改）。",
+        " * 模块 APK 被隐藏应用策略屏蔽、取不到 assets 时，直接从字节解码内置 zip。",
+        " */",
+        "internal object VisionGlassBuiltin {",
+        '    const val FILE_NAME = "visionglass.hctheme.zip"',
+        "    private val CHUNKS = arrayOf(",
+    ]
+    lines += [f'        "{c}",' for c in chunks]
+    lines += [
+        "    )",
+        "    fun zipBytes(): ByteArray =",
+        '        android.util.Base64.decode(CHUNKS.joinToString(""), android.util.Base64.NO_WRAP)',
+        "}",
+        "",
+    ]
+    KOTLIN_OUT.write_text("\n".join(lines), encoding="utf-8")
+    print("wrote", KOTLIN_OUT, len(b64), "base64 chars")
+
+
 def main() -> None:
     theme_json = (ROOT / "theme.json").read_bytes()
     files = {}
@@ -199,6 +247,8 @@ def main() -> None:
     # 清理旧的内置 Cover 包（新项目只保留 VisionGlass）
     for old in OUT.parent.glob("Cover-*.json"):
         old.unlink()
+
+    write_builtin_kotlin()
 
     print("built", OUT, OUT.stat().st_size, "bytes")
     with zipfile.ZipFile(OUT) as zf:

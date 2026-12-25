@@ -238,10 +238,11 @@ internal object HchatThemeRepository {
     private val BUILTIN_THEME_FILES = listOf("visionglass.hctheme.zip")
 
     /**
-     * 按文件名读内置 assets。三条路依次回退：
+     * 按文件名读内置 assets。依次回退：
      * 1) host context（正常是微信资源，读不到）；
      * 2) 模块包 Context 的 assets（微信若对模块做了隐藏应用，createPackageContext 会失败）；
-     * 3) 直接按 zip 打开模块 APK 读 `assets/themes/<name>`（绕过 PackageManager）。
+     * 3) 直接按 zip 打开模块 APK 读 `assets/themes/<name>`（绕过 PackageManager）；
+     * 4) 编译进 dex 的 base64 兜底副本（路径全断时仍可用）。
      */
     private fun readBuiltin(context: Context, name: String): ByteArray? {
         val entryPath = "assets/$ASSET_DIR/$name"
@@ -265,6 +266,15 @@ internal object HchatThemeRepository {
                         zip.getInputStream(entry).use { return it.readBytes() }
                     }
                 }
+            } catch (_: Throwable) {
+            }
+        }
+        // 最后兜底：模块 APK 被隐藏应用策略屏蔽时，任何文件路径都拿不到，
+        // 用编译进 dex 的 base64 副本（与 assets/themes 下同名 zip 同字节）。
+        if (name == VisionGlassBuiltin.FILE_NAME) {
+            try {
+                val bytes = VisionGlassBuiltin.zipBytes()
+                if (bytes.isNotEmpty()) return bytes
             } catch (_: Throwable) {
             }
         }
