@@ -34,10 +34,13 @@ class ThemeBackgroundView(context: Context, session: ThemeSession) : View(contex
     }
 
     private fun applyEffect() {
+        // 壁纸在打包时已经烘焙过高斯模糊（build_visionglass.py），这里不再套 RenderEffect：
+        // 全屏 RenderEffect 会在每帧重绘时跑一遍 GPU 模糊，是滑动掉帧的主因之一。只有主题显式
+        // 要求运行时模糊（wallpaperBlur > 1.0 才启用）时才用。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val r = session.wallpaperBlurPx
             setRenderEffect(
-                if (r > 0.1f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP) else null
+                if (r > 2.75f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP) else null
             )
         }
     }

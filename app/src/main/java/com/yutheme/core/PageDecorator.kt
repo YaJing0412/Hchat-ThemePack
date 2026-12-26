@@ -146,6 +146,7 @@ object PageDecorator {
 
     private fun refresh(activity: Activity, reason: String) {
         val session = ThemeEngine.session ?: return
+        val t0 = android.os.SystemClock.elapsedRealtimeNanos()
         val decor = activity.window?.decorView ?: return
         if (decor.width <= 0 || decor.height <= 0) return
         val rootW = decor.width
@@ -163,7 +164,8 @@ object PageDecorator {
         // 独立扫一遍：TaskBar 面板藏在 ConversationRecyclerView 的子树里，常规遍历不会进列表内部
         runCatching { sweepHiddenContainers(decor, 0, rootW, density) }
         if (chat) runCatching { ensureChatBottomFill(decor, session) }
-
+        val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000f
+        if (ms > 3f) Log.i(TAG, "PERF refresh ${activity.javaClass.simpleName} $reason ${"%.1f".format(ms)}ms chat=$chat cleared=${counts.cleared} cards=${counts.cards} bars=${counts.bars} lists=${counts.lists}")
     }
 
     /** 聊天页导航栏区域（手势条高度）补一块壁纸：微信聊天页这个 44px 带是 #F7F7F7 白条。 */

@@ -120,6 +120,20 @@ object RowStyler {
             return
         }
 
+        // ── 分组 item（设置页等：「账号」等分组标题 + 一条内容行被包在同一个 RecyclerView item 里）──
+        // 不能给整个 item 套卡（会把标题也圈进大框、并与内容行的小卡重叠）。改为：清掉 item 自己背景，
+        // 只把里面的内容行当普通行套卡；分组标题文字直接浮在壁纸上。
+        if (measured && row is ViewGroup) {
+            val inner = pickGroupInnerRow(row, session)
+            if (inner != null) {
+                if (state?.kind != KIND_SKIP) row.setTag(Tags.ROW_STATE, RowState(KIND_SKIP, false, 0, 0, 0))
+                row.setTag(Tags.POLICY, ViewHooks.POLICY_CLEAR)
+                if (row.background != null) row.background = null
+                styleRow(inner)
+                return
+            }
+        }
+
         // ── 玻璃卡片（留白由 GlassCardDrawable 内缩绘制，不动 layoutParams） ──
         if (state?.kind != KIND_CARD) row.setTag(Tags.ROW_STATE, RowState(KIND_CARD, false, 0, 0, 0))
         if ((row.getTag(Tags.POLICY) as? Int) != ViewHooks.POLICY_CARD) {
@@ -130,6 +144,30 @@ object RowStyler {
             row.background = GlassCardDrawable(session)
         }
         if (measured) stripInnerFills(row as? ViewGroup, row.width, row.height, session, 0)
+    }
+
+    /**
+     * 分组 item 检测：item 自身较高（含分组标题），但内部有一个「全宽、行高」的子容器。
+     * 典型：设置页的「账号」+「个人资料」共用一个 RecyclerView item。
+     */
+    private fun pickGroupInnerRow(row: ViewGroup, session: ThemeSession): ViewGroup? {
+        val rowW = row.width
+        val rowH = row.height
+        if (rowW <= 0 || rowH < 24f * session.density) return null
+        var best: ViewGroup? = null
+        for (i in 0 until row.childCount) {
+            val c = row.getChildAt(i) as? ViewGroup ?: continue
+            if (!c.isShown) continue
+            val cw = c.width
+            val ch = c.height
+            if (cw < rowW * 0.9f) continue
+            if (ch < 24f * session.density || ch > session.rowMaxHeightPx) continue
+            // 找高度最大的那个全宽行容器
+            if (best == null || ch > best.height) best = c
+        }
+        val inner = best ?: return null
+        // item 高度比内容行高 → 说明上面还有分组标题/说明文字（设置页：组标题 94px + 行 151px = 245px）
+        return if (rowH - inner.height >= (20f * session.density).toInt()) inner else null
     }
 
     private fun restoreRow(row: View, session: ThemeSession, state: RowState?) {
