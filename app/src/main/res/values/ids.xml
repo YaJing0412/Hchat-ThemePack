@@ -1,12 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <item name="hchat_message_text_color_applied" type="id" />
-    <item name="hchat_message_text_color_original" type="id" />
-    <item name="hchat_message_text_color_value" type="id" />
-    <item name="hchat_home_text_color_state" type="id" />
-    <item name="hchat_home_text_color_row_state" type="id" />
-    <item name="hchat_message_bubble_original" type="id" />
-    <item name="hchat_message_bubble_target" type="id" />
-    <item name="hchat_fake_wallet_balance_target" type="id" />
-    <item name="hchat_sns_anti_recall_label" type="id" />
-    <item name="hchat_settings_page_host" type="id" />
+    <item name="tag_policy" type="id" />
+    <item name="tag_row_state" type="id" />
+    <item name="tag_background_view" type="id" />
+    <item name="tag_bar_overlay" type="id" />
+    <item name="tag_list_role" type="id" />
+    <item name="tag_bubble" type="id" />
+    <item name="tag_skip" type="id" />
 </resources>

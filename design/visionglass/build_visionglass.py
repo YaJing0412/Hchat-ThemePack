@@ -192,9 +192,8 @@ KOTLIN_OUT = (
     / "src"
     / "main"
     / "java"
-    / "h"
-    / "Hchat"
-    / "ui"
+    / "com"
+    / "yutheme"
     / "theme"
     / "VisionGlassBuiltin.kt"
 )
@@ -212,7 +211,7 @@ def write_builtin_kotlin() -> None:
     b64 = base64.b64encode(raw).decode("ascii")
     chunks = [b64[i : i + 4000] for i in range(0, len(b64), 4000)]
     lines = [
-        "package h.Hchat.ui.theme",
+        "package com.yutheme.theme",
         "",
         "/**",
         " * VisionGlass 内置主题包兜底副本（由 design/visionglass/build_visionglass.py 生成，勿手改）。",
