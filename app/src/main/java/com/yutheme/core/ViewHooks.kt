@@ -33,6 +33,7 @@ object ViewHooks {
     const val POLICY_CARD = 2
     const val POLICY_BAR_TOP = 4
     const val POLICY_BAR_BOTTOM = 5
+    const val POLICY_BAR_FOOTER = 6
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val skipSetBackground = ThreadLocal<Boolean>()
@@ -73,10 +74,14 @@ object ViewHooks {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     val policy = policyOf(view)
-                    if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM) {
+                    if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM || policy == POLICY_BAR_FOOTER) {
                         param.setResult(null)
                         val session = ThemeEngine.session ?: return
-                        val style = if (policy == POLICY_BAR_TOP) GlassBarDrawable.STYLE_TOP else GlassBarDrawable.STYLE_BOTTOM
+                        val style = when (policy) {
+                            POLICY_BAR_TOP -> GlassBarDrawable.STYLE_TOP
+                            POLICY_BAR_BOTTOM -> GlassBarDrawable.STYLE_BOTTOM
+                            else -> GlassBarDrawable.STYLE_FOOTER
+                        }
                         val key = session.styleKey + ":bar" + style
                         val cur = view.background
                         if (cur !is GlassBarDrawable || cur.styleKey != key) {
@@ -93,10 +98,14 @@ object ViewHooks {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     val policy = policyOf(view)
-                    if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM) {
+                    if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM || policy == POLICY_BAR_FOOTER) {
                         param.setResult(null)
                         val session = ThemeEngine.session ?: return
-                        val style = if (policy == POLICY_BAR_TOP) GlassBarDrawable.STYLE_TOP else GlassBarDrawable.STYLE_BOTTOM
+                        val style = when (policy) {
+                            POLICY_BAR_TOP -> GlassBarDrawable.STYLE_TOP
+                            POLICY_BAR_BOTTOM -> GlassBarDrawable.STYLE_BOTTOM
+                            else -> GlassBarDrawable.STYLE_FOOTER
+                        }
                         val key = session.styleKey + ":bar" + style
                         val cur = view.background
                         if (cur !is GlassBarDrawable || cur.styleKey != key) {
@@ -124,8 +133,12 @@ object ViewHooks {
             if (incoming is GlassCardDrawable && incoming.styleKey == session.styleKey + ":card") return incoming
             return GlassCardDrawable(session)
         }
-        if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM) {
-            val style = if (policy == POLICY_BAR_TOP) GlassBarDrawable.STYLE_TOP else GlassBarDrawable.STYLE_BOTTOM
+        if (policy == POLICY_BAR_TOP || policy == POLICY_BAR_BOTTOM || policy == POLICY_BAR_FOOTER) {
+            val style = when (policy) {
+                POLICY_BAR_TOP -> GlassBarDrawable.STYLE_TOP
+                POLICY_BAR_BOTTOM -> GlassBarDrawable.STYLE_BOTTOM
+                else -> GlassBarDrawable.STYLE_FOOTER
+            }
             val key = session.styleKey + ":bar" + style
             if (incoming is GlassBarDrawable && incoming.styleKey == key) return incoming
             return GlassBarDrawable(session, style)
@@ -144,7 +157,7 @@ object ViewHooks {
     private fun classDefaultPolicy(name: String): Int {
         if (name == "androidx.appcompat.widget.ActionBarContainer") return POLICY_BAR_TOP
         if (name.contains("LauncherUIBottomTabView")) return POLICY_BAR_BOTTOM
-        if (name.endsWith(".ChatFooter") || name == "ChatFooter") return POLICY_BAR_BOTTOM
+        if (name.endsWith(".ChatFooter") || name == "ChatFooter") return POLICY_BAR_FOOTER
         if (name.contains("NestedBounceView")) return POLICY_CLEAR
         return if (isStructuralClass(name)) POLICY_CLEAR else POLICY_NONE
     }
@@ -169,6 +182,12 @@ object ViewHooks {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     if (!ThemeEngine.isActive()) return
+                    // 页面容器一挂上窗口就立刻铺好壁纸层，别等 60ms 节流后的 refresh ——
+                    // 否则聊天页滑入的第一帧是透明的，会透出底下的首页（"点进聊天闪一帧首页"）。
+                    val n = view.javaClass.name
+                    if (view is ViewGroup && n.endsWith("FrostedContentView")) {
+                        PageDecorator.onContainerAttached(view)
+                    }
                     RowStyler.onViewAttached(view)
                     BubbleStyler.onAttached(view)
                 }

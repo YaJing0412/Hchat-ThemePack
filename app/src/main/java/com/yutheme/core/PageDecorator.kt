@@ -236,6 +236,18 @@ object PageDecorator {
         return content as? ViewGroup
     }
 
+    /** 容器刚 attach 时立刻（同步、在当前帧绘制前）清背景 + 插入壁纸层。 */
+    fun onContainerAttached(view: ViewGroup) {
+        val session = ThemeEngine.session ?: return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { onContainerAttached(view) }
+            return
+        }
+        if (view.getTag(Tags.POLICY) == null) view.setTag(Tags.POLICY, ViewHooks.POLICY_CLEAR)
+        if (view.background != null) view.background = null
+        ensureBackground(view, session)
+    }
+
     private fun ensureBackground(container: ViewGroup, session: ThemeSession) {
         val existing = container.getTag(Tags.BACKGROUND_VIEW) as? ThemeBackgroundView
         if (existing != null && existing.parent === container) {
@@ -361,7 +373,7 @@ object PageDecorator {
 
             // 聊天输入栏：ChatFooter → 底部玻璃条（输入框在玻璃条上方）
             if ((name == "com.tencent.mm.pluginsdk.ui.chat.ChatFooter" || name.endsWith(".ChatFooter")) && v is ViewGroup) {
-                ensureBarBackground(v, ViewHooks.POLICY_BAR_BOTTOM, session)
+                ensureBarBackground(v, ViewHooks.POLICY_BAR_FOOTER, session)
                 clearBarDescendants(v, session, 0, 4)
                 counts.bars++
                 return
@@ -462,7 +474,11 @@ object PageDecorator {
 
     private fun ensureBarBackground(v: View, policy: Int, session: ThemeSession) {
         if ((v.getTag(Tags.POLICY) as? Int) != policy) v.setTag(Tags.POLICY, policy)
-        val style = if (policy == ViewHooks.POLICY_BAR_TOP) GlassBarDrawable.STYLE_TOP else GlassBarDrawable.STYLE_BOTTOM
+        val style = when (policy) {
+            ViewHooks.POLICY_BAR_TOP -> GlassBarDrawable.STYLE_TOP
+            ViewHooks.POLICY_BAR_BOTTOM -> GlassBarDrawable.STYLE_BOTTOM
+            else -> GlassBarDrawable.STYLE_FOOTER
+        }
         val key = session.styleKey + ":bar" + style
         val cur = v.background
         if (cur !is GlassBarDrawable || cur.styleKey != key) {

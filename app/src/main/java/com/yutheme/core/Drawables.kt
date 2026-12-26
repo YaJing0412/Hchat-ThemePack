@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -214,8 +215,8 @@ class BubbleDrawable(
 }
 
 /**
- * 磨砂玻璃条（顶栏 / 底栏 / 聊天输入栏）：直接替换微信 View 的 background（Weave 同款做法）。
- * 底层画该 View 屏幕位置对应的主题壁纸切片（与背景层无缝）→ 叠半透明主题玻璃色 + 高光/描边。
+ * 透明玻璃条（顶栏 / 悬浮底栏 / 聊天输入栏）：直接替换微信 View 的 background（Weave 同款做法）。
+ * 参考图是 visionOS「全透明」：底色只有 6~10% 白，壁纸直接透出来，只留一圈白描边 + 一条分隔线。
  */
 class GlassBarDrawable(
     private val session: ThemeSession,
@@ -223,7 +224,10 @@ class GlassBarDrawable(
 ) : Drawable() {
     companion object {
         const val STYLE_TOP = 0
+        /** 悬浮底栏：四周留边的胶囊。 */
         const val STYLE_BOTTOM = 1
+        /** 聊天输入栏：整条淡玻璃。 */
+        const val STYLE_FOOTER = 2
     }
 
     val styleKey: String = session.styleKey + ":bar" + barStyle
@@ -246,7 +250,7 @@ class GlassBarDrawable(
         val top = b.top.toFloat()
         val right = left + w
         val bottom = top + h
-        // 下拉小程序面板展开时，顶栏随手上浮在深色面板上；这时改画暗玻璃，避免白条一闪
+        // 下拉小程序面板展开时，顶栏随手上浮在深色面板上；这时改画暗玻璃，避免发亮一闪
         if (barStyle == STYLE_TOP && PageDecorator.isTaskPanelShowing()) {
             fillPaint.shader = null
             fillPaint.color = 0x8C000000.toInt()
@@ -254,32 +258,38 @@ class GlassBarDrawable(
             return
         }
         val view = callback as? View
-        if (view != null) {
-            WallpaperPainter.drawForView(canvas, view, session)
-        } else {
-            canvas.drawColor(session.fallbackColor)
-        }
+        fillPaint.shader = null
+        fillPaint.color = session.barColor
         when (barStyle) {
-            STYLE_TOP -> {
-                fillPaint.shader = null
-                fillPaint.color = session.barColor
+            STYLE_TOP, STYLE_FOOTER -> {
+                // 画同位置壁纸切片 + 10% 白：视觉上就是全透明（和壁纸严丝合缝），
+                // 同时挡住滚动经过的内容，不会和标题/输入框叠字。
+                if (view != null) WallpaperPainter.drawForView(canvas, view, session) else canvas.drawColor(session.fallbackColor)
                 canvas.drawRect(left, top, right, bottom, fillPaint)
-                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x12)
+                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x10)
                 canvas.drawRect(left, top, right, top + (1.5f * density).coerceAtMost(h.toFloat()), fillPaint)
                 fillPaint.color = ThemeSession.withAlpha(session.dividerColor, 0x26)
-                canvas.drawRect(left, bottom - session.rimWidthPx, right, bottom, fillPaint)
+                val lineY = if (barStyle == STYLE_TOP) bottom - session.rimWidthPx else top
+                canvas.drawRect(left, lineY, right, lineY + session.rimWidthPx, fillPaint)
             }
             else -> {
-                val inset = 8f * density
-                rect.set(left + inset, top + 2f * density, right - inset, bottom)
+                // 悬浮胶囊：左右 22dp、上 6dp、下 10dp 留边；圆角裁剪后画壁纸切片 + 30% 白 + 描边
+                val insetX = 22f * density
+                rect.set(left + insetX, top + 6f * density, right - insetX, bottom - 10f * density)
                 if (rect.width() <= 0f || rect.height() <= 0f) return
+                val r = (rect.height() / 2f).coerceAtMost(session.barCornerPx)
+                val path = Path()
+                path.addRoundRect(rect, r, r, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(path)
+                if (view != null) WallpaperPainter.drawForView(canvas, view, session) else canvas.drawColor(session.fallbackColor)
+                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x4D)
+                canvas.drawRect(rect, fillPaint)
+                canvas.restore()
+                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x14)
                 fillPaint.shader = null
-                fillPaint.color = session.barColor
-                canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, fillPaint)
-                // 顶部一层淡淡的玻璃高光
-                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x12)
-                canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, fillPaint)
-                canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, rimPaint)
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+                canvas.drawRoundRect(rect, r, r, rimPaint)
             }
         }
     }
