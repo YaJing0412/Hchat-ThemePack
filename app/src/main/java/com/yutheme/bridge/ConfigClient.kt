@@ -24,7 +24,7 @@ object ConfigClient {
     data class Config(val enabled: Boolean, val themeId: String)
 
     interface Listener {
-        fun onConfig(config: Config)
+        fun onConfig(config: Config, forceReload: Boolean = false)
         fun onThemeZip(themeId: String, bytes: ByteArray?)
     }
 
@@ -45,10 +45,9 @@ object ConfigClient {
                 ?.takeIf { it.isNotBlank() } ?: BridgeProtocol.BUILTIN_THEME_ID
             val cfg = Config(enabled, themeId)
             Log.i(TAG, "config pushed: enabled=${cfg.enabled} theme=${cfg.themeId}")
-            if (cfg != current) {
-                current = cfg
-                listener?.onConfig(cfg)
-            }
+            // 显式推送（包括覆盖导入同 ID 主题包）始终触发重载，防止 packCache 命中旧数据
+            current = cfg
+            listener?.onConfig(cfg, forceReload = true)
         }
     }
 

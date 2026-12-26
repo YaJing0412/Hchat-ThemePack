@@ -69,7 +69,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::content.isInitialized) render()
+        if (::content.isInitialized) {
+            render()
+            // 外部热加载目录可能刚被塞入新 zip：重新推一次配置，让微信进程强制重读当前主题
+            ThemeStore.refresh(this)
+        }
     }
 
     private fun render() {
@@ -100,7 +104,7 @@ class MainActivity : Activity() {
         }
         val switchTexts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         switchTexts.addView(label("启用主题", 17f, ink, true))
-        switchTexts.addView(label("关闭后重启微信恢复原生界面", 12f, ink2, false))
+        switchTexts.addView(label("开关实时生效，关闭后自动还原微信原生界面", 12f, ink2, false))
         switchRow.addView(switchTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val sw = Switch(ctx).apply {
             isChecked = enabled
@@ -145,22 +149,37 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(6) }
         })
 
+        // 热加载说明
+        content.addView(sectionTitle("热加载（免构建 APK）"))
+        content.addView(card().apply {
+            addView(label(
+                "微信免装包热目录（优先级最高，改完即生效）：\n" +
+                    "/sdcard/Android/data/com.tencent.mm/files/YuTheme/\n" +
+                    "  · 放 theme.json + assets/（散装，推荐调试）\n" +
+                    "  · 或 *.hctheme.zip / <目录>/theme.json\n" +
+                    "  · 或用 active.txt 指定要加载的文件名\n\n" +
+                    "本应用免导入目录（在这里的 zip 会自动出现在上方列表）：\n" +
+                    "/sdcard/Android/data/com.yutheme/files/themes/",
+                13f, ink2, false
+            ))
+        })
+
         // 使用说明
         content.addView(sectionTitle("使用说明"))
         content.addView(card().apply {
             addView(label(
-                "1. 在 LSPosed 里启用 Yu-Theme（com.yutheme），作用域勾选「微信」；旧模块 h.Hchat / Weave 请关闭，避免互相抢视图\n" +
-                    "2. 强行停止并重开微信后生效\n" +
-                    "3. 切换主题/导入主题包实时生效；关闭总开关后需重启微信恢复原生界面\n" +
+                "1. 在 LSPosed 里启用 Yu-Theme（com.yutheme），作用域勾选「微信」；旧模块 h.Hchat / Weave 请关闭，避免冲突\n" +
+                    "2. 首次启用请强行停止并重开微信；此后开关、切主题与覆盖导入均实时生效\n" +
+                    "3. 覆盖范围：首页 4 Tab（消息 / 通讯录 / 发现 / 我）、聊天页与主设置页；不触碰支付、扫一扫、相机与小程序\n" +
                     "4. 主题包 = zip（根目录 theme.json + assets/backgrounds/chat_bg.jpg），大小 ≤ 600KB\n" +
-                    "5. 底层逻辑参考 Weave：页面级 Hook + 背景层插入 FrostedContentView + 顶底栏背景直接替换 + RenderEffect 模糊\n" +
-                    "6. 只做界面主题（壁纸 / 玻璃卡 / 顶底栏 / 气泡），不含旧 Hchat 的任何功能界面",
+                    "5. 架构对齐 Weave：分页面/分组件精准接管，独立悬浮胶囊底栏复用原生 4 Tab，保留原生聊天气泡\n" +
+                    "6. 仅提供界面主题能力，不含任何多余功能或第三方依赖",
                 13f, ink2, false
             ))
         })
 
         content.addView(TextView(ctx).apply {
-            text = "主题引擎：页面级 Hook · 背景层插入 · RenderEffect GPU 模糊 · 事件驱动行卡片"
+            text = "主题引擎：Weave 分组件精准接管 · 独立悬浮底栏 · 预烘焙壁纸 · 原生状态可还原"
             textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#B31C1C1E"))

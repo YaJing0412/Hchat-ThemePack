@@ -1,88 +1,79 @@
 # Yu-Theme（com.yutheme）
 
-微信界面主题美化 LSPosed 模块。**全新最小模块**：不再包含旧 Hchat 的任何功能 / 设置界面，只做界面主题。
+微信界面主题美化 LSPosed 模块。**全新最小模块**：不包含旧 Hchat 的任何功能 / 设置界面，只做微信界面主题。
 
-- 新版包名 / applicationId：`com.yutheme`
-- 模块入口：`com.yutheme.ThemeEntry`
-- 旧模块 `h.Hchat` 已从本仓库移除，真机上请停用（或卸载），LSPosed 只勾选本模块 + 微信
+- 包名 / applicationId：`com.yutheme`；入口：`com.yutheme.ThemeEntry`
+- 旧模块 `h.Hchat` / Weave 请停用，LSPosed 只勾选本模块 + 微信
+- 当前版本内置主题：**VisionGlass**（暖灰玻璃）、**Aurora 极光**（粉彩渐变，取色自 Figma 参考稿）
 
-## 实现思路（参考 Weave 的底层做法）
+## 文档
 
-Weave 本身是闭源商业模块（R8 混淆 + license/native 校验，无源码），无法直接复用其代码或主题文件；
-本项目的主题引擎按其**反汇编出来的底层逻辑**重写：
+| 文档 | 内容 |
+|---|---|
+| [docs/01-功能实现说明.md](docs/01-功能实现说明.md) | 架构、启动时序、主题数据流、各核心模块实现、防回弹/还原机制、性能与限制 |
+| [docs/02-主题制作指南.md](docs/02-主题制作指南.md) | 主题包结构、热加载工作流、token 速查表、壁纸与可读性、从零制作步骤、FAQ |
 
-1. **不扫全树清白底、不每帧守护**，改为「页面/控件级 Hook + 状态标记」：
-   - 往页面容器 `com.tencent.mm.ui.FrostedContentView` 第 0 层插背景 View（`ThemeBackgroundView`，铺主题壁纸）；
-   - Hook `FrostedContentView.setFrostedColor(int)` 强制透明，微信自己的磨砂底色不再盖住背景层；
-   - Hook `ActionBarContainer` / `LauncherUIBottomTabView` / `ChatFooter` 等背景，直接替换为
-     `GlassBarDrawable`（对应位置壁纸切片 + 半透明主题玻璃 + 高光/描边）；
-   - Hook `View.setBackground*`：对被标记为「透明容器 / 列表行 / 顶底栏」的 View，
-     微信再怎么刷白底、置空都被挡下并强制主题背景 —— 这是不闪屏的关键；
-2. **列表行事件驱动**：`View.onAttachedToWindow` / `ListView` / `RecyclerView` 的 `onLayout` 时套玻璃卡
-   （`GlassCardDrawable`，圆角 + 渐变 + 描边），同时清理行内盖住整行的白底；
-3. **真 GPU 模糊**：API 31+ 背景层 `RenderEffect.createBlurEffect` 高斯模糊；玻璃条画对应位置壁纸切片；
-4. **聊天气泡**：微信 8.0.80 气泡文本是 `MMNeat7extView`（继承 `NeatTextView`，直接继承 `View`），
-   Hook 其背景设置 → 换成主题色 `BubbleDrawable`（右绿白字 / 左白黑字），并用
-   `setTextColor` + 内部 `getWrappedTextView()` 同步文字颜色。
+## 特性一览
 
-## 主题包（`.hctheme.zip`）
+- **分组件精准接管**（参考 Weave 底层思路）：不做全局 `View.setBackground*` / `setTranslationY` Hook，不每帧全树狂扫。
+- **轻量哨兵防回弹**（参考 DXWeChat）：被改过的关键控件挂 `TransparentSentinelDrawable` / `LockedTransparentPaint`，`OnPreDrawListener` 每帧 O(1) 检查，微信刷回底色时绘制前拉回。
+- **全页面透明**：首页 4 Tab（消息 / 通讯录 / 发现 / 我）、聊天页（独立 + 内嵌）、设置 / 资料 / 朋友圈等二级页统一壁纸 + 可读底衬；支付 / 扫码 / 相机 / 网页 / 小程序等高风险页面严格排除。
+- **独立悬浮胶囊底栏**：复用原生 4 Tab 图标 / 文字 / 角标与点击逻辑，进聊天由滑层自然遮盖，退出第 1 帧即露出（0 延迟）。
+- **`+` 号菜单毛玻璃**：与底栏胶囊同一套 `FloatingGlassPopupDrawable`（壁纸按宿主全屏坐标对齐）。
+- **原生状态可还原**：脏标记备份 background / alpha / visibility / textColors / actionBarPrimary / Canvas 画笔 / 分割线，并锁 padding 与 dividerHeight；关闭总开关干净还原微信原生界面。
+- **主题包制 + 免装包热加载**：主题 = `.hctheme.zip` 或散装目录；放入微信外置目录即实时生效，做主题不用构建 APK。
+
+## 主题包与热加载（速查）
 
 ```
-visionglass.hctheme.zip
-├── theme.json          # format=HchatTheme, schemaVersion=1, tokens / assets
-└── assets/             # 背景图等资源（assets/backgrounds/chat_bg.jpg）
+主题包目录 / zip 根目录：
+  theme.json                         # format=HchatTheme, schemaVersion=1, tokens / assets
+  assets/backgrounds/chat_bg.jpg     # 壁纸（预烘焙，1080x2340 建议）
 ```
 
-核心 token（缺省落 `ThemeDefaults`）：
+| 用途 | 路径 / 做法 |
+|---|---|
+| 微信热加载（优先级最高，1~2 秒自动生效） | `/sdcard/Android/data/com.tencent.mm/files/YuTheme/`：放 `theme.json` + `assets/`（散装）、`*.hctheme.zip` 或 `<目录>/theme.json`；可选用 `active.txt` 指定文件名 |
+| 模块 App 免导入目录 | `/sdcard/Android/data/com.yutheme/files/themes/*.hctheme.zip`：在 App 列表直接点选 |
+| 模块 App 导入 | `＋ 导入主题包`（SAF 选择 `.hctheme.zip`，≤600KB） |
+| 内置主题 | `app/src/main/assets/themes/*.hctheme.zip`（无需改代码，`ThemeStore` 自动扫描） |
+| 热加载日志 | `adb logcat -s YuTheme:I | grep HOT` |
 
-| token | 作用 | 默认 |
-|---|---|---|
-| `backdropCard` | 列表卡片底色 | `#99FFFFFF` |
-| `backdropBar` | 顶栏 / 底栏 / 输入栏玻璃底色 | `#CCFFFFFF` |
-| `backdropFallback` | 无背景图时的兜底底色 | `#FF9E968E` |
-| `radiusCard` / `radiusBar` / `radiusBubble` | 卡片 / 玻璃条 / 气泡圆角(dp) | 28 / 24 / 14 |
-| `cardInset` / `cardGap` | 列表卡片左右内缩 / 行间距(dp) | 10 / 8 |
-| `bubbleIn` / `bubbleOut` | 收到 / 发出气泡底色 | `#E6FFFFFF` / `#FF19B94D` |
-| `bubbleInText` / `bubbleOutText` | 收到 / 发出气泡文字色 | `#FF1C1C1E` / `#FFFFFFFF` |
-| `bubblePaddingH` / `bubblePaddingV` | 气泡内边距(dp) | 12 / 8 |
-| `glassBlur` / `wallpaperBlur` | 玻璃条 / 壁纸 RenderEffect 模糊半径(dp) | 14 / 4 |
-| `accent` / `textPrimary` / `textSecondary` / `divider` / `glassRim` | 通用色 | 见 `ThemeDefaults` |
-
-- 内置主题 **VisionGlass** 由 `design/visionglass/build_visionglass.py` 生成：
-  `assets/themes/visionglass.hctheme.zip` + 兜底 base64 常量 `VisionGlassBuiltin.kt`（模块 APK 被隐藏应用
-  策略屏蔽、取不到 assets 时仍可用）。
-- 模块 App（`com.yutheme`）里可：开关主题、切换主题包、导入 `.hctheme.zip`（≤600KB）、删除已导入主题。
-  模块 App 与微信进程内的 Hook 通过**显式有序广播**通信（微信没有 `QUERY_ALL_PACKAGES`，
-  ContentProvider 会被 Android 11+ 包可见性拦截）：`com.yutheme.bridge.ConfigReceiver`。
+详细字段与 token 见 [docs/02-主题制作指南.md](docs/02-主题制作指南.md)。
 
 ## 代码地图
 
 | 路径 | 作用 |
 |---|---|
 | `app/src/main/java/com/yutheme/ThemeEntry.kt` | LSPosed 入口（只注入微信主进程） |
-| `core/ThemeEngine.kt` | 配置监听、主题包加载、会话快照 |
-| `core/PageDecorator.kt` | 页面装饰：插背景层、顶底栏/输入栏、容器清底、调试 dump |
-| `core/ViewHooks.kt` | 全局 View Hook：setBackground* / attach / layout / setVisibility / 文字色 |
-| `core/RowStyler.kt` | 列表行玻璃卡片、提示行透明、胶囊行保护、header 处理 |
-| `core/BubbleStyler.kt` | 聊天气泡替换 + 方向判断 + 文字颜色 |
-| `core/Drawables.kt` | `WallpaperPainter` / `GlassCardDrawable` / `GlassBarDrawable` / `BubbleDrawable` 等 |
-| `theme/ThemePack.kt` | 主题包解析 + token 读取 + 默认值 |
-| `ui/MainActivity.kt` | 新模块界面（原生 View，无 Compose/Miuix/旧 Hchat 界面） |
-| `bridge/ConfigReceiver.kt` | 模块 App 侧广播应答（给微信进程发配置/主题 zip） |
-
-## 使用
-
-1. 安装 APK → LSPosed 启用 **Yu-Theme（com.yutheme）**，作用域勾选**微信**；
-   停用旧模块 `h.Hchat` / `Weave` / `kmeext` 等（避免同时改同一个视图树）。
-2. 强行停止微信并重新打开即生效（默认 VisionGlass）。
-3. 自定义：打开 Yu-Theme App 切换主题 / 导入 `.hctheme.zip`；切换实时生效，关闭总开关后需重启微信恢复原生界面。
+| `core/ThemeEngine.kt` | 配置监听、主题加载、会话快照、Activity 生命周期调度、热主题优先逻辑 |
+| `core/HotThemeWatcher.kt` | 微信外置目录热加载监听（签名比对 + 后台解析） |
+| `core/PageScope.kt` | 页面接管范围判定（黑名单排除 + 安全页识别） |
+| `core/GuardRegistry.kt` | 哨兵登记表 + PreDraw 快/慢路径 + 层级监听 |
+| `core/ViewStateBackup.kt` | 脏标记备份与还原（含 padding / 画笔 / 顶栏背景） |
+| `core/PageBackdropModule.kt` | 窗口壁纸、FrostedContentView 关磨砂、系统栏透明、ActionBarContainer |
+| `core/HomePagesModule.kt` | 全局页面与首页 4 Tab 净化、列表复用 Hook、遮罩隐藏 |
+| `core/ChatPageModule.kt` | 独立/内嵌聊天页接管、ChatFooter、输入框描边 |
+| `core/FloatingBottomBarModule.kt` | 独立悬浮胶囊底栏（复用原生 4 Tab） |
+| `core/PopupMenuModule.kt` | 右上角 `+` 号菜单毛玻璃 |
+| `core/ListSurfaceHelper.kt` | 中性底板识别与列表行净化规则 |
+| `core/TextStyler.kt` | 4 类文字控件对比度映射 |
+| `core/Drawables.kt` | 哨兵 Drawable / 锁定画笔 / 壁纸与毛玻璃 Drawable |
+| `theme/ThemePack.kt` | 主题包解析（zip / 散装目录）+ token 读取 + 默认值 |
+| `theme/ThemeSession.kt` | 一次主题加载的运行时快照（颜色 / dp / 壁纸 Bitmap） |
+| `theme/VisionGlassBuiltin.kt` | VisionGlass 内置 zip 的 base64 兜底（由 `design/visionglass/build_visionglass.py` 生成） |
+| `bridge/` | 模块 App ↔ 微信进程显式有序广播桥 |
+| `ui/MainActivity.kt` | 模块界面（纯原生 View） |
+| `ui/ThemeStore.kt` | 主题仓库（内置 assets + 内部/外部目录 + 导入/删除 + 通知） |
+| `design/visionglass/`、`design/aurora/` | 内置主题源文件与生成脚本（构建期依赖 Pillow） |
+| `docs/` | 文档（见上） |
 
 ## 构建
 
-- 本地：`_tmp_impl/build_local.sh <tag>`（JDK 21 + gradle 9.7.1 + android-sdk 37，增量约 15~30s）
-- CI：`.github/workflows/yutheme-build.yml`（push main 的 `design/**` 或 `assets/themes/**` 或手动触发），
-  产物 artifact `yu-theme-debug`。
-- 调试 APK 约 2.8MB（旧 Hchat 30MB）。
+- 本地：`_tmp_impl/build_local.sh <tag>`（JDK 21 + gradle 9.7.1 + Android SDK 37）→ `apk/Yu-Theme-<tag>-local-debug.apk`
+- 重新生成 Aurora 主题包：`python design/aurora/build_aurora.py`（需 Pillow）
+- 重新生成 VisionGlass 主题包：`python design/visionglass/build_visionglass.py`（会同时重写 `VisionGlassBuiltin.kt`）
+- 调试 APK 约 2.8MB
 
 ## 许可
 
