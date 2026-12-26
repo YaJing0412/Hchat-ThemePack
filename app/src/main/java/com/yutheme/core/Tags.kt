@@ -9,4 +9,6 @@ object Tags {
     const val LIST_ROLE = 0x7E010005
     const val BUBBLE = 0x7E010006
     const val SKIP = 0x7E010007
+    const val PANEL_TINT = 0x7E010008
+    const val HIDE_FORCE = 0x7E010009
 }

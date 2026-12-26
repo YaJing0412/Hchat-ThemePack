@@ -81,9 +81,16 @@ object ThemeEngine {
         try {
             app.registerReceiver(object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
-                    PageDecorator.dumpAllNow()
+                    if (i?.action == "com.yutheme.action.PROBE") {
+                        PageDecorator.probe(i.getIntExtra("step", -1))
+                    } else {
+                        PageDecorator.dumpAllNow()
+                    }
                 }
-            }, android.content.IntentFilter("com.yutheme.action.DEBUG_DUMP"), android.content.Context.RECEIVER_EXPORTED)
+            }, android.content.IntentFilter().apply {
+                    addAction("com.yutheme.action.DEBUG_DUMP")
+                    addAction("com.yutheme.action.PROBE")
+                }, android.content.Context.RECEIVER_EXPORTED)
         } catch (_: Throwable) {
         }
 

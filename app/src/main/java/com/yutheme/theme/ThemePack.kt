@@ -208,7 +208,7 @@ object ThemeDefaults {
     const val BUBBLE_IN_TEXT = 0xFF1C1C1E.toInt()
     const val BUBBLE_OUT_TEXT = 0xFFFFFFFF.toInt()
     const val BACKDROP_CARD = 0x99FFFFFF.toInt()
-    const val BACKDROP_BAR = 0xCCFFFFFF.toInt()
+    const val BACKDROP_BAR = 0x52FFFFFF.toInt()
     const val BACKDROP_FALLBACK = 0xFF9E968E.toInt()
     const val RIM = 0x66FFFFFF
     const val DIVIDER = 0x1F000000

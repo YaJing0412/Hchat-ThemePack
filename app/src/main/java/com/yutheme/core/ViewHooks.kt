@@ -42,8 +42,10 @@ object ViewHooks {
         hookAttachAndVisibility()
         hookLists(classLoader)
         hookFrosted(classLoader)
+        hookHiddenOverlays(classLoader)
         hookTextColor()
         hookNeatText(classLoader)
+        hookWindowColors()
         Log.i(TAG, "view hooks installed")
     }
 
@@ -143,6 +145,7 @@ object ViewHooks {
         if (name == "androidx.appcompat.widget.ActionBarContainer") return POLICY_BAR_TOP
         if (name.contains("LauncherUIBottomTabView")) return POLICY_BAR_BOTTOM
         if (name.endsWith(".ChatFooter") || name == "ChatFooter") return POLICY_BAR_BOTTOM
+        if (name.contains("NestedBounceView")) return POLICY_CLEAR
         return if (isStructuralClass(name)) POLICY_CLEAR else POLICY_NONE
     }
 
@@ -171,6 +174,14 @@ object ViewHooks {
                 }
             })
             XposedBridge.hookAllMethods(View::class.java, "setVisibility", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    val view = param.thisObject as? View ?: return
+                    if (!ThemeEngine.isActive()) return
+                    if (view.getTag(Tags.HIDE_FORCE) != null && param.args.getOrNull(0) == View.VISIBLE) {
+                        param.args[0] = View.INVISIBLE
+                    }
+                }
+
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     val vis = param.args.getOrNull(0) as? Int ?: return
@@ -222,6 +233,48 @@ object ViewHooks {
         }
     }
 
+    // ── 隐藏下拉浮层（TaskBarBottomView 等）────────────────────────────────────
+
+    /**
+     * TaskBarBottomView 是下拉时的底部副本，常态微信用 setAlpha 动画让它退回 0。
+     * 原生微信靠状态栏 #EDEDED 遮住它露出的 21px；我们把状态栏透明后它会露一条白带，
+     * 所以在 setAlpha 入口直接压回 0。
+     */
+    private fun hookHiddenOverlays(classLoader: ClassLoader) {
+        // TaskBarBottomView 是自绘 View（下拉底栏把手），直接禁止它绘制，避免顶部露白
+        try {
+            val cls = XposedHelpers.findClassIfExists(
+                "com.tencent.mm.plugin.taskbar.ui.TaskBarBottomView", classLoader
+            )
+            if (cls != null) {
+                val hook = object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (ThemeEngine.isActive()) param.setResult(null)
+                    }
+                }
+                XposedBridge.hookAllMethods(cls, "draw", hook)
+                XposedBridge.hookAllMethods(cls, "onDraw", hook)
+                Log.i(TAG, "TaskBarBottomView draw blocked")
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook TaskBarBottomView draw failed: ${t.message}")
+        }
+        try {
+            XposedBridge.hookAllMethods(View::class.java, "setAlpha", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ThemeEngine.isActive()) return
+                    val v = param.thisObject as? View ?: return
+                    val n = v.javaClass.name
+                    if (n.contains("TaskBarBottomView") || n.contains("AppBrandDesktopContainerView")) {
+                        param.args[0] = 0f
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook hidden overlays failed: ${t.message}")
+        }
+    }
+
     // ── FrostedContentView ───────────────────────────────────────────────────
 
     private fun hookFrosted(classLoader: ClassLoader) {
@@ -242,6 +295,30 @@ object ViewHooks {
     }
 
     // ── TextView.setTextColor（气泡文字）─────────────────────────────────────
+
+    /**
+     * 状态栏 / 导航栏颜色：微信首页等页面会调 Window.setStatusBarColor(#EDEDED) 把顶部刷成一条白灰带，
+     * 覆盖在我们的壁纸之上。这里统一压成透明，让壁纸露出来。
+     */
+    private fun hookWindowColors() {
+        try {
+            val cls = XposedHelpers.findClass("com.android.internal.policy.PhoneWindow", null)
+            val hook = object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ThemeEngine.isActive()) return
+                    val c = param.args.getOrNull(0) as? Int ?: return
+                    if (c != 0 && (c ushr 24) != 0) {
+                        param.args[0] = 0
+                    }
+                }
+            }
+            XposedBridge.hookAllMethods(cls, "setStatusBarColor", hook)
+            XposedBridge.hookAllMethods(cls, "setNavigationBarColor", hook)
+            Log.i(TAG, "window color hooks installed")
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook window colors failed: ${t.message}")
+        }
+    }
 
     private fun hookTextColor() {
         try {

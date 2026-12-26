@@ -160,7 +160,32 @@ object PageDecorator {
         val counts = Counts()
         decorateTree(decor, decor, session, chat, 0, counts, rootW, rootH, density)
         if (chat) decorateChatExtras(decor, session, rootW, rootH, density)
+        // 独立扫一遍：TaskBar 面板藏在 ConversationRecyclerView 的子树里，常规遍历不会进列表内部
+        runCatching { sweepHiddenContainers(decor, 0, rootW, density) }
 
+    }
+
+    /** 独立扫描（不进入常规列表/行处理）：隐藏 TaskBar 底部副本 + 清下拉面板里的亮色白块。 */
+    private fun sweepHiddenContainers(v: View, depth: Int, rootW: Int, density: Float) {
+        if (depth > 40) return
+        val name = v.javaClass.name
+        if (name.contains("TaskBarContainer")) {
+            noteTaskPanel(v)
+            if (v is ViewGroup) {
+                hideTaskBarBottom(v, 0)
+                sanitizeTaskPanel(v, 0)
+            }
+            return
+        }
+        if (name.contains("AppBrandDesktopContainerView")) {
+            if (v.alpha != 0f) v.alpha = 0f
+            return
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                sweepHiddenContainers(v.getChildAt(i) ?: continue, depth + 1, rootW, density)
+            }
+        }
     }
 
     private class Counts {
@@ -260,17 +285,69 @@ object PageDecorator {
             }
             val name = v.javaClass.name
 
+            // 顶部状态栏占位白条（任何子树里的 1080x121 纯色 View，例如微信的 #EDEDED status 占位）：
+            // 直接清掉并锁定 CLEAR，微信之后再 setBackgroundColor(白) 也会被拦掉
+            if (v !is TextView && v !is ImageView) {
+                val bd = v.background
+                if (bd is ColorDrawable && Color.alpha(bd.color) > 60 && !chat) {
+                    val lum = (Color.red(bd.color) * 0.3f + Color.green(bd.color) * 0.59f + Color.blue(bd.color) * 0.11f) / 255f
+                    val rw = if (v.width > 0) v.width else rootW
+                    if (lum > 0.72f && rw >= rootW * 0.9f && v.height in 1..(170f * density).toInt() &&
+                        relativeY(v, decor) <= 2
+                    ) {
+                        forceClearBackground(v, clearForeground = true)
+                        counts.cleared++
+                        return
+                    }
+                }
+            }
+
             // 下拉任务栏把手 / 小程序桌面容器：隐藏
-            if (name.contains("TaskBarBottomView") || name.contains("AppBrandDesktopContainerView")) {
+            if (name.contains("AppBrandDesktopContainerView")) {
                 if (v.alpha != 0f) v.alpha = 0f
+                return
+            }
+            if (name.contains("TaskBarBottomView")) {
+                if (v.alpha != 0f) v.alpha = 0f
+                // TaskBarBottomView 的自绘白条会从「底栏上方那层容器」跑到屏幕顶部露出来（白带/下拉闪的凶手）。
+                // 把它的容器链（FrameLayout@2206 → FrameLayout → TaskBarBottomView）整块 INVISIBLE，并锁定。
+                var host: View = v
+                var up: View? = v
+                repeat(2) {
+                    val par = up?.parent as? View ?: return@repeat
+                    if (par.width >= rootW * 0.9f) {
+                        up = par
+                        host = par
+                    }
+                }
+                host.setTag(Tags.HIDE_FORCE, true)
+                if (v !== host) v.setTag(Tags.HIDE_FORCE, true)
+                if (host.visibility != View.INVISIBLE) host.visibility = View.INVISIBLE
+                return
+            }
+
+            // 下拉小程序面板（TaskBar）：面板本身保留微信原样（深色），
+            // 但里面的白色遮罩层（状态栏 #EDEDED 等）会随下拉闪一下白，全部清掉。
+            // 注意面板在常态下位于屏幕外（@0,-2022），必须无视 [isShown]/坐标单独处理。
+            if (name.contains("TaskBarContainer") || name.contains("TaskBarView") || name.contains("TaskBarSection")) {
+                if (v is ViewGroup) {
+                    hideTaskBarBottom(v, 0)
+                    sanitizeTaskPanel(v, 0)
+                }
                 return
             }
 
             // 顶栏：ActionBarContainer → 背景直接换成顶部玻璃 Drawable（Weave 同款），再清掉内部 Toolbar 白底
             if (name == "androidx.appcompat.widget.ActionBarContainer") {
-                ensureBarBackground(v, ViewHooks.POLICY_BAR_TOP, session)
-                if (v is ViewGroup) clearBarDescendants(v, session, 0, 4)
-                counts.bars++
+                if (hasAnyText(v)) {
+                    ensureBarBackground(v, ViewHooks.POLICY_BAR_TOP, session)
+                    if (v is ViewGroup) clearBarDescendants(v, session, 0, 4)
+                    counts.bars++
+                } else {
+                    // 无标题的顶栏（「我」页）：不画玻璃条，让壁纸直接透上来，少一块空条留白
+                    forceClearBackground(v, clearForeground = true)
+                    counts.cleared++
+                }
                 return
             }
 
@@ -436,8 +513,60 @@ object PageDecorator {
         return true
     }
 
+    /** 在 TaskBar 子树里找到 TaskBarBottomView，把它所在容器链整块 INVISIBLE 并锁定（防白带/下拉闪）。 */
+    private fun hideTaskBarBottom(v: View, depth: Int) {
+        if (depth > 12) return
+        if (v.javaClass.name.contains("TaskBarBottomView")) {
+            if (v.alpha != 0f) v.alpha = 0f
+            var host: View = v
+            var up: View? = v
+            repeat(2) {
+                val par = up?.parent as? View ?: return@repeat
+                if (par.width >= v.rootView.width * 0.9f) {
+                    up = par
+                    host = par
+                }
+            }
+            host.setTag(Tags.HIDE_FORCE, true)
+            v.setTag(Tags.HIDE_FORCE, true)
+            if (host.visibility != View.INVISIBLE) host.visibility = View.INVISIBLE
+            return
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                hideTaskBarBottom(v.getChildAt(i) ?: continue, depth + 1)
+            }
+        }
+    }
+
+    /** 清掉 TaskBar 面板内的亮色（白/浅灰）不透明底板；深色面板背景保留。 */
+    private fun sanitizeTaskPanel(v: View, depth: Int) {
+        if (depth > 10) return
+        val d = v.background
+        if (d != null && d !is GlassCardDrawable && d !is GlassBarDrawable && d !is BubbleDrawable &&
+            d !is WallpaperDrawable && isOpaqueSolid(v)
+        ) {
+            val c = when (d) {
+                is ColorDrawable -> d.color
+                is GradientDrawable -> d.color?.defaultColor ?: 0
+                else -> v.getTag(Tags.PANEL_TINT) as? Int ?: 0
+            }
+            val lum = if (c != 0) (Color.red(c) * 0.3f + Color.green(c) * 0.59f + Color.blue(c) * 0.11f) / 255f else 0f
+            if (lum > 0.62f) {
+                forceClearBackground(v, clearForeground = false)
+            }
+        }
+        // 白色圆点/白条 这类不带背景的 View 不动
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                sanitizeTaskPanel(v.getChildAt(i) ?: continue, depth + 1)
+            }
+        }
+    }
+
     private fun isOpaqueSolid(v: View): Boolean {
         val d = v.background ?: return false
+        if (d is GlassBarDrawable) return false
         if (d is ColorDrawable) return Color.alpha(d.color) > 200
         if (d is GradientDrawable) {
             val c = d.color?.defaultColor ?: return false
@@ -450,6 +579,18 @@ object PageDecorator {
         // NinePatch / StateList / Ripple / Inset / 自定义 Shape：按不透明底处理
         return v.width >= (40 * v.resources.displayMetrics.density).toInt() &&
             v.height >= (20 * v.resources.displayMetrics.density).toInt()
+    }
+
+    /** 子树里是否有非空文本（用来判断顶栏有没有标题）。 */
+    private fun hasAnyText(v: View, depth: Int = 0): Boolean {
+        if (depth > 4) return false
+        if (v is TextView && !v.text.isNullOrBlank()) return true
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                if (hasAnyText(v.getChildAt(i) ?: continue, depth + 1)) return true
+            }
+        }
+        return false
     }
 
     private fun hasVisibleContent(v: View, depth: Int): Boolean {
@@ -532,8 +673,100 @@ object PageDecorator {
         val snapshot = synchronized(states) { states.keys.toList() }
         for (activity in snapshot) {
             val decor = activity.window?.decorView ?: continue
+            runCatching { dumpHits(decor, 110) }
+            runCatching { dumpHits(decor, 60) }
             runCatching { dumpTree(activity.javaClass.simpleName + "@" + System.currentTimeMillis() % 100000, decor, 80000) }
         }
+    }
+
+    private var taskPanelRef: WeakReference<View>? = null
+    private var taskPanelMinTop = Int.MAX_VALUE
+
+    /** 记录下拉面板（TaskBarContainer）的位置，用来判断面板是否被拉出屏幕。 */
+    private fun noteTaskPanel(v: View) {
+        taskPanelRef = WeakReference(v)
+        runCatching {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val y = loc[1]
+            if (y < taskPanelMinTop) taskPanelMinTop = y
+        }
+    }
+
+    /** 下拉小程序面板是否正在展开/已展开（顶栏玻璃条据此变色，避免下拉时闪白）。 */
+    fun isTaskPanelShowing(): Boolean {
+        val v = taskPanelRef?.get() ?: return false
+        if (!v.isAttachedToWindow || taskPanelMinTop == Int.MAX_VALUE) return false
+        return try {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            loc[1] > taskPanelMinTop + 8
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private var probeHits: MutableList<View> = mutableListOf()
+    private var probed: View? = null
+
+    /** 调试探针：把覆盖 (rootW/2, 110) 的可见 View 逐个隐藏，看哪一层消失后白带没了。 */
+    fun probe(step: Int) {
+        probed?.let { runCatching { if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
+        probed = null
+        if (step < 0) return
+        if (probeHits.isEmpty()) {
+            val snapshot = synchronized(states) { states.keys.toList() }
+            for (activity in snapshot) {
+                val decor = activity.window?.decorView ?: continue
+                val rl = IntArray(2); decor.getLocationOnScreen(rl)
+                val x = rl[0] + decor.width / 2; val absY = rl[1] + 110
+                val hit = IntArray(2)
+                fun walk(v: View) {
+                    if (v.visibility != View.VISIBLE || v.alpha == 0f) return
+                    v.getLocationOnScreen(hit)
+                    if (x < hit[0] || x >= hit[0] + v.width || absY < hit[1] || absY >= hit[1] + v.height) return
+                    probeHits.add(v)
+                    if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue)
+                }
+                walk(decor)
+            }
+        }
+        val v = probeHits.getOrNull(step) ?: return
+        v.visibility = View.INVISIBLE
+        probed = v
+        Log.i(TAG, "PROBE step=$step ${v.javaClass.name}[${v.left},${v.top}] ${v.width}x${v.height} bg=${v.background?.javaClass?.simpleName}")
+    }
+
+    /** 找出屏幕点 (rootW/2, y) 处按绘制顺序命中的所有可见 View（定位「是谁在画这层颜色」）。 */
+    fun dumpHits(decor: View, y: Int) {
+        val rl = IntArray(2)
+        decor.getLocationOnScreen(rl)
+        val x = rl[0] + decor.width / 2
+        val absY = rl[1] + y
+        val hit = IntArray(2)
+        fun bgDesc(v: View): String {
+            val b = v.background
+            if (b == null) return "-"
+            if (b is ColorDrawable) return "Color#" + Integer.toHexString(b.color)
+            return b.javaClass.simpleName
+        }
+        fun walk(v: View, depth: Int) {
+            if (depth > 60 || v.visibility != View.VISIBLE) return
+            v.getLocationOnScreen(hit)
+            val inside = x >= hit[0] && x < hit[0] + v.width && absY >= hit[1] && absY < hit[1] + v.height
+            if (!inside) return
+            if (v.alpha != 0f || depth < 3) {
+                val fg = if (Build.VERSION.SDK_INT >= 23 && v.foreground != null) " fg=${v.foreground!!.javaClass.simpleName}" else ""
+                Log.i(TAG, "HIT y=$y ${"  ".repeat(depth.coerceAtMost(24))}${v.javaClass.name.substringAfterLast('.')}" +
+                    "[${hit[0]},${hit[1]} ${v.width}x${v.height}] bg=${bgDesc(v)}$fg a=${v.alpha} z=${v.z} el=${v.elevation}" +
+                    (if (v is ViewGroup) " n=${v.childCount}" else "") +
+                    (if (v is TextView && !v.text.isNullOrBlank()) " t=\"" + v.text.take(10) + "\"" else ""))
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, depth + 1)
+            }
+        }
+        runCatching { walk(decor, 0) }
     }
 
     private fun dumpTree(actName: String, decor: View, maxChars: Int = 60000) {
@@ -548,7 +781,7 @@ object PageDecorator {
             }
             val loc = IntArray(2)
             v.getLocationOnScreen(loc)
-            sb.append("  ".repeat(depth.coerceAtMost(8)))
+            sb.append("  ".repeat(depth.coerceAtMost(24)))
                 .append(v.javaClass.name.substringAfterLast('.'))
                 .append('[').append(v.width).append('x').append(v.height).append('@')
                 .append(loc[0]).append(',').append(loc[1]).append("]/").append(bgName)

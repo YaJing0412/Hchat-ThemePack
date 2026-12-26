@@ -233,7 +233,7 @@ class GlassBarDrawable(
     private val density = session.density
 
     init {
-        rimPaint.color = ThemeSession.withAlpha(session.rimColor, 0x66)
+        rimPaint.color = ThemeSession.withAlpha(session.rimColor, 0x40)
         rimPaint.strokeWidth = session.rimWidthPx
     }
 
@@ -242,24 +242,31 @@ class GlassBarDrawable(
         val w = b.width()
         val h = b.height()
         if (w <= 0 || h <= 0) return
+        val left = b.left.toFloat()
+        val top = b.top.toFloat()
+        val right = left + w
+        val bottom = top + h
+        // 下拉小程序面板展开时，顶栏随手上浮在深色面板上；这时改画暗玻璃，避免白条一闪
+        if (barStyle == STYLE_TOP && PageDecorator.isTaskPanelShowing()) {
+            fillPaint.shader = null
+            fillPaint.color = 0x8C000000.toInt()
+            canvas.drawRect(left, top, right, bottom, fillPaint)
+            return
+        }
         val view = callback as? View
         if (view != null) {
             WallpaperPainter.drawForView(canvas, view, session)
         } else {
             canvas.drawColor(session.fallbackColor)
         }
-        val left = b.left.toFloat()
-        val top = b.top.toFloat()
-        val right = left + w
-        val bottom = top + h
         when (barStyle) {
             STYLE_TOP -> {
                 fillPaint.shader = null
                 fillPaint.color = session.barColor
                 canvas.drawRect(left, top, right, bottom, fillPaint)
-                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x22)
-                canvas.drawRect(left, top, right, top + (2f * density).coerceAtMost(h.toFloat()), fillPaint)
-                fillPaint.color = ThemeSession.withAlpha(session.dividerColor, 0x3A)
+                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x12)
+                canvas.drawRect(left, top, right, top + (1.5f * density).coerceAtMost(h.toFloat()), fillPaint)
+                fillPaint.color = ThemeSession.withAlpha(session.dividerColor, 0x26)
                 canvas.drawRect(left, bottom - session.rimWidthPx, right, bottom, fillPaint)
             }
             else -> {
@@ -270,7 +277,7 @@ class GlassBarDrawable(
                 fillPaint.color = session.barColor
                 canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, fillPaint)
                 // 顶部一层淡淡的玻璃高光
-                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x1A)
+                fillPaint.color = ThemeSession.withAlpha(0xFFFFFFFF.toInt(), 0x12)
                 canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, fillPaint)
                 canvas.drawRoundRect(rect, session.barCornerPx, session.barCornerPx, rimPaint)
             }
