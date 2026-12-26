@@ -11,4 +11,5 @@ object Tags {
     const val SKIP = 0x7E010007
     const val PANEL_TINT = 0x7E010008
     const val HIDE_FORCE = 0x7E010009
+    const val CHAT_FILL = 0x7E01000A
 }

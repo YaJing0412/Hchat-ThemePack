@@ -162,7 +162,38 @@ object PageDecorator {
         if (chat) decorateChatExtras(decor, session, rootW, rootH, density)
         // 独立扫一遍：TaskBar 面板藏在 ConversationRecyclerView 的子树里，常规遍历不会进列表内部
         runCatching { sweepHiddenContainers(decor, 0, rootW, density) }
+        if (chat) runCatching { ensureChatBottomFill(decor, session) }
 
+    }
+
+    /** 聊天页导航栏区域（手势条高度）补一块壁纸：微信聊天页这个 44px 带是 #F7F7F7 白条。 */
+    private fun ensureChatBottomFill(decor: View, session: ThemeSession) {
+        if (decor !is ViewGroup) return
+        val insets = decor.rootWindowInsets ?: return
+        @Suppress("DEPRECATION")
+        val navH = insets.systemWindowInsetBottom
+        val existing = decor.getTag(Tags.CHAT_FILL) as? ThemeBackgroundView
+        if (navH <= 0) {
+            if (existing != null) existing.visibility = View.GONE
+            return
+        }
+        if (existing != null && existing.parent === decor) {
+            existing.visibility = View.VISIBLE
+            existing.updateSession(session)
+            val lp = existing.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && lp.height != navH) {
+                lp.height = navH
+                existing.layoutParams = lp
+            }
+            // 必须保持在最顶层
+            if (decor.indexOfChild(existing) != decor.childCount - 1) existing.bringToFront()
+            return
+        }
+        val fill = ThemeBackgroundView(decor.context, session)
+        fill.setTag(Tags.SKIP, true)
+        decor.setTag(Tags.CHAT_FILL, fill)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, navH, android.view.Gravity.BOTTOM)
+        decor.addView(fill, lp)
     }
 
     /** 独立扫描（不进入常规列表/行处理）：隐藏 TaskBar 底部副本 + 清下拉面板里的亮色白块。 */
@@ -363,10 +394,13 @@ object PageDecorator {
                 return
             }
 
-            // 底栏：LauncherUIBottomTabView → 背景直接换成底部玻璃 Drawable
+            // 底栏：LauncherUIBottomTabView → 背景直接换成悬浮胶囊 Drawable，后代底板全清（含顶部那根 1px 黑线）
             if (name.contains("LauncherUIBottomTabView")) {
                 ensureBarBackground(v, ViewHooks.POLICY_BAR_BOTTOM, session)
-                if (v is ViewGroup) clearBarDescendants(v, session, 0, 3)
+                if (v is ViewGroup) {
+                    clearBarDescendants(v, session, 0, 3)
+                    runCatching { clearAllDescendantBg(v, 0) }
+                }
                 counts.bars++
                 return
             }
@@ -376,6 +410,7 @@ object PageDecorator {
                 ensureBarBackground(v, ViewHooks.POLICY_BAR_FOOTER, session)
                 clearBarDescendants(v, session, 0, 4)
                 counts.bars++
+                runCatching { styleChatInput(v, session) }
                 return
             }
 
@@ -483,6 +518,55 @@ object PageDecorator {
         val cur = v.background
         if (cur !is GlassBarDrawable || cur.styleKey != key) {
             v.background = GlassBarDrawable(session, style)
+        }
+    }
+
+    /** 聊天输入框：清掉白底并把输入框容器换成透明胶囊（和列表卡片同款玻璃）。 */
+    private fun styleChatInput(footer: ViewGroup, session: ThemeSession) {
+        val boxes = ArrayList<View>()
+        fun find(x: View, d: Int) {
+            if (d > 8) return
+            if (x.javaClass.name.contains("MaxHeightScrollView")) boxes.add(x)
+            if (x is ViewGroup) for (i in 0 until x.childCount) find(x.getChildAt(i) ?: continue, d + 1)
+        }
+        runCatching { find(footer, 0) }
+        for (mh in boxes) {
+            val box = mh.parent as? ViewGroup ?: continue
+            runCatching { clearInnerBackgrounds(mh, 0) }
+            // 输入框外框自身也清一遍，再挂上透明玻璃卡
+            if (box.getTag(Tags.POLICY) is Int) box.setTag(Tags.POLICY, null)
+            if (box.background != null) box.background = null
+            box.setTag(Tags.POLICY, ViewHooks.POLICY_CARD)
+            val cur = box.background
+            if (cur !is GlassCardDrawable) box.background = GlassCardDrawable(session)
+        }
+    }
+
+    private fun clearInnerBackgrounds(v: View, depth: Int) {
+        if (depth > 6) return
+        val b = v.background
+        if (b != null) {
+            val n = b.javaClass.name
+            if (!n.contains("GlassCard") && !n.contains("GlassBar") && !n.contains("BubbleDrawable") && !n.contains("Wallpaper")) {
+                v.setTag(Tags.POLICY, ViewHooks.POLICY_CLEAR)
+                v.background = null
+            }
+        }
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) clearInnerBackgrounds(v.getChildAt(i) ?: continue, depth + 1)
+        }
+    }
+
+    /** 清掉子树里所有底板背景（底栏 tab 的 NinePatch / 选中态底等），只留图标和文字。 */
+    private fun clearAllDescendantBg(group: ViewGroup, depth: Int) {
+        if (depth > 5) return
+        for (i in 0 until group.childCount) {
+            val c = group.getChildAt(i) ?: continue
+            if (c.background != null && c.background !is GlassBarDrawable) {
+                c.setTag(Tags.POLICY, ViewHooks.POLICY_CLEAR)
+                c.background = null
+            }
+            if (c is ViewGroup) clearAllDescendantBg(c, depth + 1)
         }
     }
 
@@ -726,7 +810,7 @@ object PageDecorator {
     private var probed: View? = null
 
     /** 调试探针：把覆盖 (rootW/2, 110) 的可见 View 逐个隐藏，看哪一层消失后白带没了。 */
-    fun probe(step: Int) {
+    fun probe(step: Int, probeY: Int = 110) {
         probed?.let { runCatching { if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
         probed = null
         if (step < 0) return
@@ -735,7 +819,7 @@ object PageDecorator {
             for (activity in snapshot) {
                 val decor = activity.window?.decorView ?: continue
                 val rl = IntArray(2); decor.getLocationOnScreen(rl)
-                val x = rl[0] + decor.width / 2; val absY = rl[1] + 110
+                val x = rl[0] + decor.width / 2; val absY = rl[1] + probeY
                 val hit = IntArray(2)
                 fun walk(v: View) {
                     if (v.visibility != View.VISIBLE || v.alpha == 0f) return
@@ -750,7 +834,57 @@ object PageDecorator {
         val v = probeHits.getOrNull(step) ?: return
         v.visibility = View.INVISIBLE
         probed = v
-        Log.i(TAG, "PROBE step=$step ${v.javaClass.name}[${v.left},${v.top}] ${v.width}x${v.height} bg=${v.background?.javaClass?.simpleName}")
+        Log.i(TAG, "PROBE y=$probeY step=$step ${v.javaClass.name}[${v.left},${v.top}] ${v.width}x${v.height} bg=${v.background?.javaClass?.simpleName}")
+    }
+
+    /** 列出屏幕 y >= minY 区域内的可见 View（含透明/无背景），带 bg/fg 类型，定位底部色带。 */
+    fun dumpBottom(root: View, minY: Int) {
+        val loc = IntArray(2)
+        val rl = IntArray(2)
+        root.getLocationOnScreen(rl)
+        fun walk(v: View, depth: Int) {
+            if (depth > 60) return
+            v.getLocationOnScreen(loc)
+            val top = loc[1] - rl[1]
+            val bot = top + v.height
+            if (bot <= minY) return
+            if (v.visibility == View.VISIBLE && v.alpha > 0f) {
+                val bg = v.background
+                val bgDesc = when (bg) {
+                    null -> "-"
+                    is ColorDrawable -> "#" + Integer.toHexString(bg.color)
+                    else -> bg.javaClass.name.substringAfterLast('.')
+                }
+                val fg = if (Build.VERSION.SDK_INT >= 23) v.foreground else null
+                val fgDesc = when (fg) {
+                    null -> ""
+                    is ColorDrawable -> " fg=#" + Integer.toHexString(fg.color)
+                    else -> " fg=" + fg.javaClass.name.substringAfterLast('.')
+                }
+                if (bg != null || fg != null || v is ViewGroup) {
+                    Log.i(TAG, "BOT ${"  ".repeat(depth.coerceAtMost(30))}${v.javaClass.name.substringAfterLast('.')}[${loc[0] - rl[0]},$top ${v.width}x${v.height}] bg=$bgDesc$fgDesc el=${v.elevation} z=${v.z}")
+                }
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue, depth + 1)
+        }
+        runCatching { walk(root, 0) }
+    }
+
+    /** 找出子树里所有恰好涂了某种纯色的可见 View（背景/前景都查），用于定位不明色块。 */
+    fun findColor(root: View, color: Int) {
+        val loc = IntArray(2)
+        fun walk(v: View) {
+            val bg = v.background
+            val fg = if (Build.VERSION.SDK_INT >= 23) v.foreground else null
+            val bgHit = bg is ColorDrawable && bg.color == color
+            val fgHit = fg is ColorDrawable && fg.color == color
+            if (bgHit || fgHit) {
+                v.getLocationOnScreen(loc)
+                Log.i(TAG, "COLOR #${Integer.toHexString(color)} ${if (bgHit) "bg" else "fg"} vis=${v.visibility} ${v.javaClass.name}[${loc[0]},${loc[1]} ${v.width}x${v.height}]")
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i) ?: continue)
+        }
+        runCatching { walk(root) }
     }
 
     /** 找出屏幕点 (rootW/2, y) 处按绘制顺序命中的所有可见 View（定位「是谁在画这层颜色」）。 */

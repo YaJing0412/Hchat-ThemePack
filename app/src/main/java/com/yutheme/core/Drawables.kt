@@ -115,6 +115,11 @@ class GlassCardDrawable(private val session: ThemeSession) : Drawable() {
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.width() <= 0 || b.height() <= 0) return
+        // 左右 cardInset、上下 cardGap/2：统一由 drawable 画留白（ListView 行拿不到 MarginLayoutParams，
+        // 以前只改 margin 导致我页/发现页卡片贴边、上下粘连）
+        val inX = session.cardInsetPx.toFloat()
+        val inY = session.cardGapPx / 2f
+        if (b.width() - inX * 2 < 8f || b.height() - inY * 2 < 8f) return
         if (shaderHeight != b.height()) {
             shaderHeight = b.height()
             val card = session.cardColor
@@ -127,7 +132,7 @@ class GlassCardDrawable(private val session: ThemeSession) : Drawable() {
             )
         }
         val half = session.rimWidthPx / 2f
-        rect.set(b.left + half, b.top + half, b.right - half, b.bottom - half)
+        rect.set(b.left + inX + half, b.top + inY + half, b.right - inX - half, b.bottom - inY - half)
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
         canvas.drawRoundRect(rect, radius, radius, rimPaint)
     }

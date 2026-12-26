@@ -104,46 +104,24 @@ object RowStyler {
             return
         }
         if (isMeChips(row)) {
-            // 胶囊行：保留胶囊本身，只清掉整行白底并把 margin 还原（不套卡）
-            if (state != null && state.hasMargins) {
-                val lp = row.layoutParams
-                if (lp is ViewGroup.MarginLayoutParams) {
-                    lp.leftMargin = state.left
-                    lp.rightMargin = state.right
-                    lp.bottomMargin = state.bottom
-                    row.layoutParams = lp
-                }
-            }
+            // 胶囊行：保留胶囊本身，只清掉整行白底（不套卡）
             row.setTag(Tags.ROW_STATE, null)
             row.setTag(Tags.POLICY, ViewHooks.POLICY_CLEAR)
             if (row.background != null) row.background = null
             clearWideBackdrop(row as? ViewGroup, row.width, row.height, 0)
             return
         }
-
-        // ── 玻璃卡片 ──
-        val lp = row.layoutParams
-        var newState = state
-        if (lp is ViewGroup.MarginLayoutParams) {
-            val origLeft = state?.left ?: lp.leftMargin
-            val origRight = state?.right ?: lp.rightMargin
-            val origBottom = state?.bottom ?: lp.bottomMargin
-            newState = RowState(KIND_CARD, true, origLeft, origRight, origBottom)
-            val changed = lp.leftMargin != session.cardInsetPx ||
-                lp.rightMargin != session.cardInsetPx ||
-                lp.bottomMargin != session.cardGapPx
-            if (changed) {
-                // 直接改字段 + post requestLayout：避免在 onLayout / attach 过程中 requestLayout 触发
-                // 「requestLayout() improperly called during layout」警告和重排循环
-                lp.leftMargin = session.cardInsetPx
-                lp.rightMargin = session.cardInsetPx
-                lp.bottomMargin = session.cardGapPx
-                row.post { row.requestLayout() }
-            }
-        } else {
-            newState = RowState(KIND_CARD, false, 0, 0, 0)
+        // 我页头像资料头（含「微信号：」）：不套玻璃卡，头像/文字直接浮在壁纸上
+        if (measured && containsText(row, 0) { it.contains("微信号") }) {
+            row.setTag(Tags.ROW_STATE, RowState(KIND_SKIP, false, 0, 0, 0))
+            if (row.getTag(Tags.POLICY) is Int) row.setTag(Tags.POLICY, null)
+            if (row.background is GlassCardDrawable) row.background = null
+            if (row.background != null && row.background !is WallpaperDrawable) row.background = null
+            return
         }
-        if (newState != state) row.setTag(Tags.ROW_STATE, newState)
+
+        // ── 玻璃卡片（留白由 GlassCardDrawable 内缩绘制，不动 layoutParams） ──
+        if (state?.kind != KIND_CARD) row.setTag(Tags.ROW_STATE, RowState(KIND_CARD, false, 0, 0, 0))
         if ((row.getTag(Tags.POLICY) as? Int) != ViewHooks.POLICY_CARD) {
             row.setTag(Tags.POLICY, ViewHooks.POLICY_CARD)
         }
@@ -158,18 +136,7 @@ object RowStyler {
         if (state == null) return
         if (row.getTag(Tags.POLICY) is Int) row.setTag(Tags.POLICY, null)
         if (row.background is GlassCardDrawable) row.background = null
-        if (state.hasMargins) {
-            val lp = row.layoutParams
-            if (lp is ViewGroup.MarginLayoutParams) {
-                if (lp.leftMargin != state.left || lp.rightMargin != state.right || lp.bottomMargin != state.bottom) {
-                    lp.leftMargin = state.left
-                    lp.rightMargin = state.right
-                    lp.bottomMargin = state.bottom
-                    row.post { row.requestLayout() }
-                }
-            }
-        }
-        row.setTag(Tags.ROW_STATE, RowState(KIND_SKIP, state.hasMargins, state.left, state.right, state.bottom))
+        row.setTag(Tags.ROW_STATE, RowState(KIND_SKIP, false, 0, 0, 0))
     }
 
     /** 「已登录 Windows 电脑」提示行：全透明、无气泡、清掉内部底板。 */

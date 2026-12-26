@@ -47,6 +47,8 @@ object ViewHooks {
         hookTextColor()
         hookNeatText(classLoader)
         hookWindowColors()
+        hookBounce(classLoader)
+        hookNavBarLight()
         Log.i(TAG, "view hooks installed")
     }
 
@@ -336,6 +338,82 @@ object ViewHooks {
             Log.i(TAG, "window color hooks installed")
         } catch (t: Throwable) {
             Log.w(TAG, "hook window colors failed: ${t.message}")
+        }
+    }
+
+    /**
+     * 下拉回弹底色（Weave 同款思路）：WeUIBounceViewV2 里 5 个 set*BgColor 会在下拉/回弹时
+     * 把页面底色渐变成深色，导致「下滑时首页变色」。这里全部压成透明，让壁纸保持不变。
+     */
+    private fun hookBounce(classLoader: ClassLoader) {
+        try {
+            val cls = XposedHelpers.findClassIfExists(
+                "com.tencent.mm.ui.widget.pulldown.WeUIBounceViewV2", classLoader
+            ) ?: run { Log.i(TAG, "WeUIBounceViewV2 not found"); return }
+            val hook = object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ThemeEngine.isActive()) return
+                    for (i in param.args.indices) {
+                        if (param.args[i] is Int) param.args[i] = 0
+                    }
+                }
+            }
+            for (n in arrayOf(
+                "setEnd2StartBgColor", "setBgColor", "setStart2EndBgColorByActionBar",
+                "setEnd2StartBgColorByNavigationBar", "setStart2EndBgColor"
+            )) {
+                XposedBridge.hookAllMethods(cls, n, hook)
+            }
+            // MMWeUIBounceView 的自绘底色字段
+            val cls2 = XposedHelpers.findClassIfExists(
+                "com.tencent.mm.ui.widget.pulldown.MMWeUIBounceView", classLoader
+            )
+            if (cls2 != null) {
+                val h2 = object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (!ThemeEngine.isActive()) return
+                        for (i in param.args.indices) {
+                            if (param.args[i] is Int) param.args[i] = 0
+                            else if (param.args[i] is android.graphics.drawable.Drawable) {
+                                param.args[i] = android.graphics.drawable.ColorDrawable(0)
+                            }
+                        }
+                    }
+                }
+                for (n in arrayOf("setMEnd2StartBg", "setMStart2EndBg", "setMEnd2StartBgColor", "setMStart2EndBgColor")) {
+                    XposedBridge.hookAllMethods(cls2, n, h2)
+                }
+            }
+            Log.i(TAG, "bounce bg color hooks installed")
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook bounce failed: ${t.message}")
+        }
+    }
+
+    /** 去掉 LIGHT_NAVIGATION_BAR：否则聊天页底部导航区会被系统画成一条 #F7F7F7 白带。 */
+    private fun hookNavBarLight() {
+        try {
+            XposedBridge.hookAllMethods(View::class.java, "setSystemUiVisibility", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ThemeEngine.isActive()) return
+                    val v = param.args.getOrNull(0) as? Int ?: return
+                    if (v and 0x10 != 0) param.args[0] = v and 0x10.inv()
+                }
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook setSystemUiVisibility failed: ${t.message}")
+        }
+        try {
+            val wic = XposedHelpers.findClass("android.view.WindowInsetsController", null)
+            XposedBridge.hookAllMethods(wic, "setSystemBarsAppearance", object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (!ThemeEngine.isActive()) return
+                    val a = param.args.getOrNull(0) as? Int ?: return
+                    if (a and 0x10 != 0) param.args[0] = a and 0x10.inv()
+                }
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "hook WindowInsetsController failed: ${t.message}")
         }
     }
 

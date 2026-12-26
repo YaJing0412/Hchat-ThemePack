@@ -82,7 +82,7 @@ object ThemeEngine {
             app.registerReceiver(object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
                     if (i?.action == "com.yutheme.action.PROBE") {
-                        PageDecorator.probe(i.getIntExtra("step", -1))
+                        PageDecorator.probe(i.getIntExtra("step", -1), i.getIntExtra("y", 110))
                     } else {
                         PageDecorator.dumpAllNow()
                     }
